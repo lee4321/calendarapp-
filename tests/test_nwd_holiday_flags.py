@@ -90,6 +90,9 @@ class _IconCapture:
     def nwd_icons(self) -> list[dict]:
         return [c for c in self.icon_calls if c.get("css_class") == "ec-nwd-icon"]
 
+    def holiday_icons(self) -> list[dict]:
+        return [c for c in self.icon_calls if c.get("css_class") == "ec-holiday-icon"]
+
 
 class _BlockPlan(_IconCapture, BlockPlanRenderer):
     pass
@@ -121,7 +124,7 @@ def _blockplan(tmp_path: Path, rows: list[dict]) -> _BlockPlan:
     config.userstart = config.adjustedstart = "20260209"
     config.userend = config.adjustedend = "20260220"
     config.outputfile = str(tmp_path / "bp.svg")
-    set_bands(config, primary=[{"label": "Day", "unit": "date", "date_format": "D", "show_every": 1}])
+    set_bands(config, primary=[{"label": "Day", "unit": "holiday", "height": 10}])
     set_bands(config, secondary=[])
     set_fields(config, blockplan_swimlanes=[{"name": "Lane", "match": {}}])
     update_theme(config, holidays={"federal": {"icon": "star"}})
@@ -145,7 +148,7 @@ def _compactplan(tmp_path: Path, rows: list[dict]) -> _CompactPlan:
     config.outputfile = str(tmp_path / "cp.svg")
     config.include_header = False
     config.include_footer = False
-    set_bands(config, primary=[{"label": "Date", "unit": "date", "date_format": "D", "show_every": 1}])
+    set_bands(config, primary=[{"label": "Date", "unit": "holiday", "height": 10}])
     update_theme(config, holidays={"federal": {"icon": "star"}})
     renderer = _CompactPlan()
     renderer.render(
@@ -163,7 +166,7 @@ def _compactplan(tmp_path: Path, rows: list[dict]) -> _CompactPlan:
 def test_blockplan_date_cell_shows_every_countrys_flag(tmp_path):
     renderer = _blockplan(tmp_path, _THREE_COUNTRIES)
 
-    icons = renderer.nwd_icons()
+    icons = renderer.holiday_icons()
     assert [c["icon_name"] for c in icons] == ["ca", "gb", "us"]
     # Side by side, left to right, all at the one-icon size.
     xs = [c["x"] for c in icons]
@@ -176,7 +179,7 @@ def test_blockplan_date_cell_shows_every_countrys_flag(tmp_path):
 def test_compactplan_date_cell_shows_every_countrys_flag(tmp_path):
     renderer = _compactplan(tmp_path, _THREE_COUNTRIES)
 
-    icons = renderer.nwd_icons()
+    icons = renderer.holiday_icons()
     assert [c["icon_name"] for c in icons] == ["ca", "gb", "us"]
     xs = [c["x"] for c in icons]
     assert xs == sorted(xs) and len(set(xs)) == 3
@@ -184,8 +187,8 @@ def test_compactplan_date_cell_shows_every_countrys_flag(tmp_path):
 
 def test_a_single_flag_stays_centred_in_its_cell(tmp_path):
     """One flag keeps the placement the date cell always gave it."""
-    one = _blockplan(tmp_path, [_row("us", "Holiday US")]).nwd_icons()
-    three = _blockplan(tmp_path, _THREE_COUNTRIES).nwd_icons()
+    one = _blockplan(tmp_path, [_row("us", "Holiday US")]).holiday_icons()
+    three = _blockplan(tmp_path, _THREE_COUNTRIES).holiday_icons()
 
     assert [c["icon_name"] for c in one] == ["us"]
     # The middle of three slots is the centre of the cell.
@@ -202,7 +205,7 @@ def test_only_countries_that_close_get_a_flag(tmp_path):
         ],
     )
 
-    assert [c["icon_name"] for c in renderer.nwd_icons()] == ["us"]
+    assert [c["icon_name"] for c in renderer.holiday_icons()] == ["us"]
 
 
 def test_two_holidays_from_one_country_draw_one_flag(tmp_path):
@@ -214,10 +217,10 @@ def test_two_holidays_from_one_country_draw_one_flag(tmp_path):
         ],
     )
 
-    assert [c["icon_name"] for c in renderer.nwd_icons()] == ["in"]
+    assert [c["icon_name"] for c in renderer.holiday_icons()] == ["in"]
 
 
-def test_holidays_without_flags_fall_back_to_the_config_icon(tmp_path):
+def test_daily_rows_draw_no_holiday_icons(tmp_path):
     renderer = _blockplan(
         tmp_path,
         [
@@ -225,7 +228,7 @@ def test_holidays_without_flags_fall_back_to_the_config_icon(tmp_path):
         ],
     )
 
-    assert [c["icon_name"] for c in renderer.nwd_icons()] == ["star"]
+    assert renderer.nwd_icons() == []
 
 
 # ── Fitting icons to the cell ─────────────────────────────────────────────

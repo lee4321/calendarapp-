@@ -257,19 +257,18 @@ class TestHolidays:
         (row,) = ts.plan_rows([TimescaleRow(unit="month")], self.span(), ctx).rows
         assert {c.fill for c in row.cells} == {None}
 
-    def test_static_icon_is_drawn_only_where_the_theme_sets_one(self):
+    def test_daily_rows_draw_no_static_holiday_icon(self):
         ctx = self.ctx(weekend={"icon": "moon"})
         (row,) = ts.plan_rows([TimescaleRow(unit="dow")], self.span(), ctx).rows
-        assert [c.icons for c in row.cells[:5]] == [()] * 5
-        assert row.cells[5].icons == (ts.CellIcon("moon"),)
+        assert all(c.icons == () for c in row.cells)
 
-    def test_federal_flags_show_when_the_theme_names_a_federal_icon(self):
+    def test_daily_rows_draw_no_flags_even_with_a_federal_icon(self):
         flag = {"icon": "flag-us", "displayname": "Memorial Day", "nonworkday": 1, "country": "US"}
         db = FakeDB(federal={"20260504"}, flags={"20260504": [flag]})
         theme = make_theme(holidays={"federal": {"color": "red", "icon": "flag"}})
         ctx = make_ctx(theme, db=db)
         (row,) = ts.plan_rows([TimescaleRow(unit="date")], self.span(), ctx).rows
-        assert row.cells[0].icons == (ts.CellIcon("flag-us"),)
+        assert row.cells[0].icons == ()
         assert row.cells[0].fill == "red"
 
     def test_holiday_row_always_shows_the_flags(self):

@@ -166,6 +166,16 @@ class StyleResult:
         key: str,
         *,
         font: str,
+        font_size: float,
+        color: str,
+        opacity: float,
+    ) -> tuple[str, float, str, float]: ...
+    @overload
+    def text_override(
+        self,
+        key: str,
+        *,
+        font: str,
         font_size: None = None,
         color: str,
         opacity: float,

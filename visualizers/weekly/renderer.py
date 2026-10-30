@@ -1212,7 +1212,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
                             n_font, n_size, n_color, n_opacity = _ev_style.text_override(
                                 "event_notes",
                                 font=tk_notes.get("font") or _ts_notes.font,
-                                font_size=(tk_notes.get("size")),
+                                font_size=tk_notes.get("size") or _ts_notes.size,
                                 color=tk_notes.get("color") or _ts_notes.color,
                                 opacity=self._tk_opacity("text:event_notes", _ts_notes),
                             )

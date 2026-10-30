@@ -466,18 +466,14 @@ def _origin_index(day: date, whole: list[tuple[date, date, str]]) -> int:
 
 
 def _holiday_icons(row: TimescaleRow, style: DayStyle, ctx: ScaleContext) -> tuple[CellIcon, ...]:
-    """Icons a nonworking day carries: its country flags, else the theme's static icon.
+    """Icons a day carries: country flags, and only on ``unit: holiday`` rows.
 
-    ``unit: holiday`` rows show the flags.  Other single-day rows show an icon
-    only where the theme asks for one: the flags when ``holidays.federal.icon``
-    is set, otherwise the static icon of the day's class.
+    Daily rows (day, weekday, ...) shade nonworking days but draw no holiday
+    icons; the holiday row owns them.
     """
-    if not ctx.theme.holidays.show_icons:
+    if row.unit != "holiday" or not ctx.theme.holidays.show_icons:
         return ()
-    flags = [m for m in style.flags if m.nonworkday or (row.unit == "holiday" and not row.holidays.nonworkdays_only)]
-    if row.unit == "holiday" or (flags and ctx.theme.holidays.federal.icon):
-        return tuple(CellIcon(m.icon) for m in flags)
-    return (CellIcon(style.icon),) if style.icon else ()
+    return tuple(CellIcon(m.icon) for m in style.flags if m.nonworkday or not row.holidays.nonworkdays_only)
 
 
 def _icon_rule_days(row: TimescaleRow, days: list[date], ctx: ScaleContext) -> dict[date, list[tuple[str, str]]]:
