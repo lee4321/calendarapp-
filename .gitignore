@@ -44,3 +44,6 @@ sficons/
 
 # Reference sheets written by the *sheet subcommands (e.g. _sh_iconsheet.svg)
 /_sh_*.svg
+
+# Generated pattern/icon gallery (tools/icon_pattern_gallery.py)
+pattern_gallery/
