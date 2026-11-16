@@ -21,7 +21,17 @@ from renderers.glyph_cache import get_ink_extents
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
 from renderers.text_utils import string_width
-from renderers.timescale import AxisScale, Plan, ScaleContext, draw_axis_beside, draw_axis_edges, plan_axis_scale
+from renderers.timescale import (
+    AxisScale,
+    Plan,
+    ScaleContext,
+    draw_axis_beside,
+    draw_axis_edges,
+    draw_vfills,
+    draw_vlines,
+    hidden_days,
+    plan_axis_scale,
+)
 from renderers.today_line import draw_today
 from shared.callouts import evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
@@ -179,6 +189,8 @@ class TimelineRenderer(BaseSVGRenderer):
     #: pass so ``--shrink`` does not crop what the layout never placed.
     #: ``None`` until something is drawn; reset per page.
     _axis_scale: AxisScale | None = None
+    _top_band_y: float = 0.0
+    _bottom_band_y: float = 0.0
 
     # NOTE: ``_callout_metrics`` is defined near the bottom of the file.
     # An earlier duplicate definition existed at this point pre-migration
@@ -247,7 +259,7 @@ class TimelineRenderer(BaseSVGRenderer):
             if orient is Orientation.HORIZONTAL
             else (area_y + area_h * 0.04, area_y + area_h * 0.96)
         )
-        scale_span = Frame.over_range(orient, start, end, along0, along1, 0.0)
+        scale_span = Frame.over_range(orient, start, end, along0, along1, 0.0, hide=hidden_days(config))
         scale = plan_axis_scale(theme, scale_span.span, ScaleContext(theme, config, db, event_objs))
         self._axis_scale = scale
         top_bands_h = scale.edge_low(scale_span)
@@ -350,6 +362,7 @@ class TimelineRenderer(BaseSVGRenderer):
             axis_origin[1] if orient is Orientation.VERTICAL else axis_left,
             axis_end[1] if orient is Orientation.VERTICAL else axis_right,
             axis_origin[0] if orient is Orientation.VERTICAL else axis_y,
+            hide=hidden_days(config),
         )
 
         callouts = self._layout_callouts(
@@ -381,6 +394,53 @@ class TimelineRenderer(BaseSVGRenderer):
             style_engine,
             group_colors=group_colors,
         )
+
+        _horizontal = orient is Orientation.HORIZONTAL
+        # The band stacks hug the content: one row gap past the outermost
+        # callout or bar on each side (above and below a horizontal chart,
+        # left and right of a vertical one), instead of sitting at the page
+        # edge with blank space between them and the events.
+        half_stroke = config.get_box_style("ec-callout-box").stroke_width / 2.0
+        if _horizontal:
+            page_lo, page_hi = area_y, area_y + area_h
+            reach_lo, reach_hi = scale.beside_height(Side.PRIMARY), scale.beside_height(Side.SECONDARY)
+        else:
+            page_lo, page_hi = area_x, area_x + area_w
+            reach_lo, reach_hi = scale.beside_height(Side.SECONDARY), scale.beside_height(Side.PRIMARY)
+        band_top, band_bottom = page_lo, page_hi
+        if callouts or durations:
+            lowest_coord = frame.cross - reach_lo
+            highest_coord = frame.cross + reach_hi
+            for callout in callouts:
+                if _horizontal:
+                    box_lo, box_hi = callout.box_y, callout.box_y + callout.box_height
+                else:
+                    box_lo, box_hi = callout.box_x, callout.box_x + callout.box_width
+                lowest_coord = min(lowest_coord, box_lo - half_stroke)
+                highest_coord = max(highest_coord, box_hi + half_stroke)
+            for duration in durations:
+                near, thickness, sign = self._duration_bar_across(config, duration, frame)
+                bar_lo, bar_hi = (near, near + thickness) if sign > 0 else (near - thickness, near)
+                lowest_coord = min(lowest_coord, bar_lo)
+                highest_coord = max(highest_coord, bar_hi)
+            gap = self._row_gap(config)
+            if top_bands_h > 0:
+                band_top = lowest_coord - gap - top_bands_h
+                if not config.shrink_to_content:
+                    band_top = max(band_top, page_lo)
+            if bottom_bands_h > 0:
+                band_bottom = highest_coord + gap + bottom_bands_h
+                if not config.shrink_to_content:
+                    band_bottom = min(band_bottom, page_hi)
+        self._top_band_y = band_top
+        self._bottom_band_y = band_bottom
+
+        # Column fills and lines of the timescale rows, down the chart between the two stacks.
+        cross_lo, cross_hi = band_top + top_bands_h, band_bottom - bottom_bands_h
+        for side in (Side.PRIMARY, Side.SECONDARY):
+            for stack in (scale.edge[side], scale.beside[side]):
+                draw_vfills(self, stack, frame, cross_lo, cross_hi)
+                draw_vlines(self, stack, frame, cross_lo, cross_hi)
 
         # Pass 1: leaders under everything else.
         for callout in callouts:
@@ -427,13 +487,9 @@ class TimelineRenderer(BaseSVGRenderer):
         draw_line(self, config.theme_v3.lines.axis, axis_origin, axis_end, css_class="ec-axis-line")
 
         # Rows beside the axis (ticks, holiday marks) sit just off the line.
-        _horizontal = orient is Orientation.HORIZONTAL
         draw_axis_beside(self, theme, scale, frame)
 
-        if _horizontal:
-            draw_today(self, theme, frame, area_y, area_y + area_h)
-        else:
-            draw_today(self, theme, frame, area_x + top_bands_h, area_x + area_w - bottom_bands_h)
+        draw_today(self, theme, frame, band_top, band_bottom)
 
         # Pass 2: draw all boxes, markers, and text on top.
         for callout in callouts:
@@ -445,10 +501,7 @@ class TimelineRenderer(BaseSVGRenderer):
 
         # Edge bands: the first stack above a horizontal chart (left of a vertical one),
         # the second below it (right of it), each read in coordinate order.
-        if _horizontal:
-            draw_axis_edges(self, scale, frame, area_y, area_y + area_h)
-        else:
-            draw_axis_edges(self, scale, frame, area_x, area_x + area_w)
+        draw_axis_edges(self, scale, frame, band_top, band_bottom)
 
         # After all content is laid out, tighten the SVG viewBox to the actual
         # rendered extent. _shrink_drawing_to_content() runs before
@@ -539,14 +592,14 @@ class TimelineRenderer(BaseSVGRenderer):
         # Extend bounds for the edge bands (only when present).
         if frame.vertical:
             if scale.edge_low(frame) > 0:
-                min_x = min(min_x, area_x)
+                min_x = min(min_x, self._top_band_y)
             if scale.edge_high(frame) > 0:
-                max_x = max(max_x, area_x + area_w)
+                max_x = max(max_x, self._bottom_band_y)
         else:
             if scale.edge_low(frame) > 0:
-                min_y = min(min_y, area_y)
+                min_y = min(min_y, self._top_band_y)
             if scale.edge_high(frame) > 0:
-                max_y = max(max_y, area_y + area_h)
+                max_y = max(max_y, self._bottom_band_y)
 
         x = min(axis_left, min_x)
         w = max(axis_right, max_x) - x
@@ -556,6 +609,13 @@ class TimelineRenderer(BaseSVGRenderer):
         h = max(1.0, max_y - min_y)
 
         return (round(x, 2), round(y, 2), round(w, 2), round(h, 2))
+
+    @staticmethod
+    def _row_gap(config: CalendarConfig) -> float:
+        """The theme's ``timeline.events.row_gap``: the gap between rows of events."""
+        from visualizers.timeline.packing import _row_gap
+
+        return float(_row_gap(config))
 
     @staticmethod
     def _split_events(
@@ -652,7 +712,7 @@ class TimelineRenderer(BaseSVGRenderer):
         # Build the date → axis-local position closure. axis_length spans
         # the entire date window; the labella adapter handles minPos/maxPos
         # clamping based on config.
-        local_span = Frame.over_range(orientation, start, end, 0.0, axis_length, 0.0).span
+        local_span = Frame.over_range(orientation, start, end, 0.0, axis_length, 0.0, hide=hidden_days(config)).span
 
         def pos_for_day(day: arrow.Arrow) -> float:
             return local_span.center(day.date())
@@ -1254,10 +1314,15 @@ class TimelineRenderer(BaseSVGRenderer):
         the --shrink bounds all place the bar from here.
         """
         _title, _notes, date_size, thickness = self._duration_metrics(config)
-        duration_offset = max(
-            config.theme_v3.timeline.duration_offset_y,
-            self._min_duration_offset(date_size, item.lane_side),
-        )
+        axis_gap = config.theme_v3.timeline.axis_gap
+        if axis_gap is not None:
+            # The one gap events use too: the theme's value, or the rows beside the axis if they need more.
+            duration_offset = max(float(axis_gap), self._beside_height(item.lane_side))
+        else:
+            duration_offset = max(
+                config.theme_v3.timeline.duration_offset_y,
+                self._min_duration_offset(date_size, item.lane_side),
+            )
         lane_gap = max(config.theme_v3.timeline.duration_lane_gap_y, date_size * 0.9)
         # The start/end dates ride inside the bar, so a lane is the bar plus
         # the gap to the next one — no label band beside it.

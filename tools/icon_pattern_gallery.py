@@ -54,8 +54,8 @@ def parse_svg_tile_size(svg: str) -> tuple[float, float]:
     m = re.search(r'viewBox=["\'][\d.]+ [\d.]+ ([\d.]+) ([\d.]+)["\']', svg)
     if m:
         return float(m.group(1)), float(m.group(2))
-    mw = re.search(r'<svg[^>]+width=["\'](\d+)(?:px)?["\']', svg)
-    mh = re.search(r'<svg[^>]+height=["\'](\d+)(?:px)?["\']', svg)
+    mw = re.search(r'<svg[^>]+width=["\']([\d.]+)(?:px|pt)?["\']', svg)
+    mh = re.search(r'<svg[^>]+height=["\']([\d.]+)(?:px|pt)?["\']', svg)
     if mw and mh:
         return float(mw.group(1)), float(mh.group(1))
     return 20.0, 20.0

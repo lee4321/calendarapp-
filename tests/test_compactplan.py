@@ -518,7 +518,7 @@ def test_renderer_icon_band_cells_carry_band_class(tmp_path):
 def test_icon_band_row_rects_unclassed_by_default():
     """blockplan / timeline call the helper without css_class — stays unclassed."""
     renderer = _IconCaptureRenderer()
-    renderer._draw_rect = lambda *a, **kw: renderer.rect_calls.append(kw)  # ty: ignore[invalid-assignment]
+    renderer._draw_rect = lambda *a, **kw: renderer.rect_calls.append(kw)
 
     renderer._draw_icon_band_row([(0.0, 10.0, [])], row_y=0.0, row_h=12.0, icon_h=8.0, fill_color="#cccccc")
 
@@ -554,7 +554,7 @@ def _render(tmp_path, events, db=None, **overrides):
 
 def _names_by_color_rank(renderer):
     """Event names in the details document's color_rank order."""
-    from renderers.markdown_details import ordered_event_views
+    from renderers.html_details import ordered_event_views
 
     config = renderer._config
     set_fields(config, details_md_sort=["color_rank", "start_date"])

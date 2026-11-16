@@ -120,8 +120,13 @@ def fit_lines(
     width: float,
     max_lines: int,
     measure: Callable[[str], float],
+    *,
+    compress: bool = False,
 ) -> list[str]:
     """Wrap *text* to *width*, capped at *max_lines* with an ellipsis.
+
+    With *compress* the last line keeps everything that is left instead of
+    ending in an ellipsis; the caller squeezes it to *width* horizontally.
 
     Wrapping is word-based; a single word wider than the column is broken
     mid-word rather than allowed to overflow.  The returned list is never
@@ -149,7 +154,7 @@ def fit_lines(
         line, remaining_words = _take_line(remaining_words, width, measure)
 
         if is_last_line and remaining_words:
-            line = _with_ellipsis(line, width, measure)
+            line = " ".join([line, *remaining_words]) if compress else _with_ellipsis(line, width, measure)
 
         lines.append(line)
 

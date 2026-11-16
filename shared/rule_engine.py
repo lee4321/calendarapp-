@@ -772,10 +772,15 @@ class StyleEngine:
         target: str,
         event: Event,
         ctx: DayContext | None = None,
+        link_type: str | None = None,
     ) -> StyleResult:
         """
         Layer every rule whose ``apply_to`` names *target*, selected against
         *event*'s fields.
+
+        *link_type* (``FS``/``SS``/``FF``/``SF``) lets a dependency-arrow rule
+        select on ``link_type:``; a rule that names one never matches a
+        call that supplies none.
 
         Same matching as :meth:`evaluate_event`, with the target named
         explicitly so a renderer can style marks that are neither an event
@@ -802,6 +807,10 @@ class StyleEngine:
             event_match = _matches_event_fields(select, event)
             if event_match is False:
                 self._trace_skip(subject, rule, "select: event fields did not match")
+                continue
+
+            if "link_type" in select and _lc(link_type) not in _to_list(select["link_type"]):
+                self._trace_skip(subject, rule, "select: link type did not match")
                 continue
 
             if bool(rule.get("date_overlap", False)) and "date" in (select or {}):

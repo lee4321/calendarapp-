@@ -225,7 +225,7 @@ def _add_run_details_args(parser: argparse.ArgumentParser) -> None:
     """
     group = parser.add_argument_group("Run Details")
     for flag, what in (
-        ("details-md", "the Markdown details document"),
+        ("details-md", "the HTML details document"),
         ("icons", "one SVG per icon the chart drew"),
         ("csv", "the event CSV"),
     ):

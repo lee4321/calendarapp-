@@ -343,6 +343,9 @@ class RowColumnFill:
     fill: str | None = None
     fill_palette: Palette | None = None
     fill_opacity: float = 0.3
+    #: Also shade the columns of weekend and holiday days in their ``holidays`` colour and opacity.
+    #: Alone (no ``fill`` / ``fill_palette``) only those days are shaded.  Needs a single-day row.
+    holidays: bool = False
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.fill_opacity <= 1.0:
@@ -429,6 +432,8 @@ class AxisSpec:
 
     show: bool = True
     orientation: Orientation = "horizontal"
+    #: Timeline: leave Saturday and Sunday (or ``--weekend-days``) off the axis and its bands.
+    hide_weekends: bool = False
     #: Gap between the axis line and its nearest row.
     padding: float = 4.0
     #: Bounding size of the built-in event / milestone dot on the axis.
@@ -631,8 +636,9 @@ class Continuation:
     """The mark on a duration that runs past the start or end of the range."""
 
     show: bool = True
-    icon_before: str | list[str] = "arrow-left"
-    icon_after: str | list[str] = "arrow-right"
+    #: A name, or ``[horizontal, vertical]``: the default points along the timeline in either orientation.
+    icon_before: str | list[str] = field(default_factory=lambda: ["arrow-left", "arrow-up"])
+    icon_after: str | list[str] = field(default_factory=lambda: ["arrow-right", "arrow-down"])
     icon_height: float = 8.0
     icon_color: str | None = "black"
 
@@ -791,6 +797,7 @@ SELECTOR_KEYS: frozenset[str] = frozenset(
         "date_overlap",
         "color",
         "icon",
+        "link_type",
         "min_match",
         "any_event",
         "all_events",
@@ -926,6 +933,10 @@ class Timeline:
     label_side: Side = "primary"
     duration_side: Literal["primary", "secondary", "opposite"] = "opposite"
     duration_offset_y: float = 20.0
+    #: Gap between the axis and the nearest event box and duration bar alike.  Set, it replaces
+    #: ``events.row_gap`` as the first-row gap and ``duration_offset_y`` with its built-in floors;
+    #: the timescale rows beside the axis still push both out.  ``None`` keeps those separate values.
+    axis_gap: float | None = None
     duration_lane_gap_y: float = 8.0
     labella: Labella = field(default_factory=Labella)
     events: TimelineEvents = field(default_factory=TimelineEvents)
@@ -1009,6 +1020,8 @@ class GanttColumn:
     max_lines: int | None = None
     wrap: bool = False
     truncate: bool = True
+    #: Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+    compress: bool = False
     render: Literal["text", "icon"] = "text"
     icon: str | None = None
     format: str | None = None

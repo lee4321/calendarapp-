@@ -25,7 +25,15 @@ from config import role_styles
 from config.role_styles import role_text
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
-from renderers.timescale import ScaleContext, draw_axis_beside, draw_axis_edges, plan_axis_scale
+from renderers.timescale import (
+    ScaleContext,
+    draw_axis_beside,
+    draw_axis_edges,
+    draw_vfills,
+    draw_vlines,
+    hidden_days,
+    plan_axis_scale,
+)
 from renderers.today_line import draw_today
 from shared.callouts import evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
@@ -150,7 +158,7 @@ class PITRenderer(BaseSVGRenderer):
             along0, along1 = area_x + (area_w * _AXIS_INSET), area_x + (area_w * (1.0 - _AXIS_INSET))
         else:
             along0, along1 = area_y + (area_h * _AXIS_INSET), area_y + (area_h * (1.0 - _AXIS_INSET))
-        scale_frame = Frame.over_range(direction, start, end, along0, along1, 0.0)
+        scale_frame = Frame.over_range(direction, start, end, along0, along1, 0.0, hide=hidden_days(config))
         scale = plan_axis_scale(theme, scale_frame.span, ScaleContext(theme, config, db, event_objs))
         edge_low, edge_high = scale.edge_low(scale_frame), scale.edge_high(scale_frame)
 
@@ -181,8 +189,8 @@ class PITRenderer(BaseSVGRenderer):
             if direction is Orientation.HORIZONTAL
             else (axis_origin[1], axis_end[1], axis_origin[0])
         )
-        frame = Frame.over_range(direction, start, end, along0, along1, cross)
-        local_span = Frame.over_range(direction, start, end, 0.0, axis_length, 0.0).span
+        frame = Frame.over_range(direction, start, end, along0, along1, cross, hide=hidden_days(config))
+        local_span = Frame.over_range(direction, start, end, 0.0, axis_length, 0.0, hide=hidden_days(config)).span
 
         def pos_for_day(day: arrow.Arrow) -> float:
             return local_span.center(day.date())
@@ -256,14 +264,36 @@ class PITRenderer(BaseSVGRenderer):
         draw_axis_beside(self, theme, scale, frame)
         self._draw_axis(config, axis_origin, axis_end)
         self.drawing.append(drawsvg.Raw("</g>"))
-        if direction is Orientation.HORIZONTAL:
-            draw_axis_edges(self, scale, frame, area_y, area_y + area_h)
-        else:
-            draw_axis_edges(self, scale, frame, area_x, area_x + area_w)
-        if direction is Orientation.HORIZONTAL:
-            draw_today(self, config.theme_v3, frame, area_y, area_y + area_h)
-        else:
-            draw_today(self, config.theme_v3, frame, area_x, area_x + area_w)
+        # The band stacks hug the callouts: one axis padding past the outermost
+        # label box on each side, instead of sitting at the page edge with
+        # blank space between them and the events.
+        horizontal = direction is Orientation.HORIZONTAL
+        page_lo, page_hi = (area_y, area_y + area_h) if horizontal else (area_x, area_x + area_w)
+        reach_lo, reach_hi = (
+            (scale.beside_height(Side.PRIMARY), scale.beside_height(Side.SECONDARY))
+            if horizontal
+            else (scale.beside_height(Side.SECONDARY), scale.beside_height(Side.PRIMARY))
+        )
+        band_lo, band_hi = page_lo, page_hi
+        if placements:
+            lowest, highest = frame.cross - reach_lo, frame.cross + reach_hi
+            for p in placements:
+                box_lo, box_hi = (
+                    (p.y_label, p.y_label + p.label_h) if horizontal else (p.x_label, p.x_label + p.label_w)
+                )
+                lowest, highest = min(lowest, box_lo), max(highest, box_hi)
+            gap = float(theme.timescale.axis.padding)
+            if edge_low > 0:
+                band_lo = max(lowest - gap - edge_low, page_lo)
+            if edge_high > 0:
+                band_hi = min(highest + gap + edge_high, page_hi)
+        draw_axis_edges(self, scale, frame, band_lo, band_hi)
+        # Column fills and lines of the timescale rows, down the chart between the two stacks.
+        for side_ in (Side.PRIMARY, Side.SECONDARY):
+            for stack in (scale.edge[side_], scale.beside[side_]):
+                draw_vfills(self, stack, frame, band_lo + edge_low, band_hi - edge_high)
+                draw_vlines(self, stack, frame, band_lo + edge_low, band_hi - edge_high)
+        draw_today(self, config.theme_v3, frame, band_lo, band_hi)
         self._draw_callout_groups(config, placements, direction, per_event_styles)
 
         return 0, []

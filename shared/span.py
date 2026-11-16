@@ -19,7 +19,7 @@ clipped on every page it crosses.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import pairwise
@@ -152,12 +152,18 @@ class Frame:
         along0: float,
         along1: float,
         cross: float,
+        hide: Callable[[date], bool] | None = None,
     ) -> Frame:
-        """A frame over every calendar day from *first* to *last* (dates or arrow objects) inclusive."""
+        """A frame over every calendar day from *first* to *last* (dates or arrow objects) inclusive.
+
+        Days for which *hide* is true own no cell; events on them snap to the next visible day.
+        """
         start, end = _as_date(first), _as_date(last)
         if end < start:
             start, end = end, start
         days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+        if hide is not None:
+            days = [d for d in days if not hide(d)] or days
         return cls(Span(days, along0, along1), orientation, cross)
 
     @property

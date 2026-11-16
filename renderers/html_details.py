@@ -1,5 +1,5 @@
 """
-The run's details document: ``<stem>.md`` beside the chart.
+The run's details document: ``<stem>.html`` beside the chart.
 
 Everything a reader needs to use the chart, written from the render
 record (:mod:`renderers.details_record`) rather than re-derived from the
@@ -16,8 +16,12 @@ data:
 * **Exceptions** -- what the chart could not show faithfully;
 * **Holidays & Special Days** -- the days the chart shows that carry one.
 
-Icons are image links into the run folder's ``icons/``; every file there
-is the same size, so the tables line up without per-image attributes.
+The document is a self-contained HTML5 page (inline stylesheet, light and
+dark colour schemes) that opens directly in a browser.  Icons are ``<img>``
+elements pointing into the run folder's ``icons/``; every file there is the
+same size, so the tables line up without per-image attributes.  The theme's
+column and section options still live under ``details.markdown`` -- that key
+names the document's content settings, not its file format.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from renderers.details_fields import ICON_FIELDS
 from renderers.details_record import ROLE_MEANINGS, EventNote, IconUse, mark
@@ -52,10 +57,31 @@ DEFAULT_SECTIONS: tuple[str, ...] = (
     SECTION_HOLIDAYS,
 )
 
-#: Prefix of the metadata line that changes on every run.
-GENERATED_PREFIX = "- **Generated:**"
+_ALIGN_CLASSES = {"left": "left", "center": "center", "right": "right"}
 
-_ALIGN_MARKERS = {"left": ":---", "center": ":---:", "right": "---:"}
+_STYLE = """
+:root { color-scheme: light dark; --fg: #1f2328; --bg: #ffffff; --muted: #656d76; --line: #d0d7de; --head: #f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6edf3; --bg: #0d1117; --muted: #8b949e; --line: #30363d; --head: #161b22; }
+}
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1400px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 1.6rem; margin: 0 0 12px; }
+h2 { font-size: 1.25rem; margin: 32px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.05rem; margin: 20px 0 6px; }
+ul.meta { list-style: none; margin: 0; padding: 0; color: var(--muted); }
+ul.meta strong { color: var(--fg); }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { border: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
+th { background: var(--head); position: sticky; top: 0; }
+.left { text-align: left; } .center { text-align: center; } .right { text-align: right; }
+tbody tr:nth-child(even) { background: var(--head); }
+img.icon { height: 1.25em; width: auto; vertical-align: middle; }
+code { font: 0.85em ui-monospace, SFMono-Regular, Menlo, monospace; }
+a { color: #0969da; } @media (prefers-color-scheme: dark) { a { color: #58a6ff; } }
+"""
 _ELLIPSIS = "…"
 
 
@@ -171,23 +197,22 @@ class IconLinks:
         alt = _alt_text(use)
         path = self.paths.get(use)
         if self.mode == "file" and path:
-            return f"![{alt}]({path})"
-        return f"`{alt}`"
+            return f'<img class="icon" src="{quote(path, safe="/")}" alt="{html.escape(alt)}">'
+        return f"<code>{html.escape(alt, quote=False)}</code>"
 
 
 def _alt_text(use: IconUse) -> str:
-    text = f"{use.label} {use.color}" if use.is_mark and use.color else use.label
-    return text.replace("[", "(").replace("]", ")").replace("|", "/").replace("`", "'")
+    return f"{use.label} {use.color}" if use.is_mark and use.color else use.label
 
 
 def escape_text(text: Any) -> str:
-    """*text* safe as a heading or list item: one line, no raw tags."""
-    return " ".join(str(text).split()).replace("<", "&lt;").replace(">", "&gt;")
+    """*text* safe as a heading or list item: one line, no raw markup."""
+    return html.escape(" ".join(str(text).split()), quote=False)
 
 
 def escape_cell(text: str, max_lines: int = 1) -> str:
-    """*text* made safe inside a GFM table cell."""
-    text = html.escape(str(text), quote=False).replace("|", "\\|")
+    """*text* made safe inside a table cell."""
+    text = html.escape(str(text), quote=False)
     lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
     joiner = "<br>" if max_lines > 1 else " "
     return joiner.join(line.strip() for line in lines if line.strip() or max_lines > 1).strip()
@@ -211,7 +236,7 @@ def _as_uses(value: Any, role: str) -> list[IconUse]:
 
 
 def color_cell(color: str, links: IconLinks, mode: str) -> str:
-    code = f"`{escape_cell(color)}`"
+    code = f"<code>{escape_cell(color)}</code>"
     if mode == "hex":
         return code
     if mode == "name":
@@ -220,7 +245,7 @@ def color_cell(color: str, links: IconLinks, mode: str) -> str:
 
 
 def render_cell(column: TableColumn, row: RowView, links: IconLinks, color_mode: str, empty: str) -> str:
-    """One Markdown cell."""
+    """One table cell's HTML."""
     attr = column.attr
     if attr in ICON_FIELDS:
         refs = [links.ref(use) for use in _as_uses(getattr(row, attr), column.field)]
@@ -241,12 +266,16 @@ def render_cell(column: TableColumn, row: RowView, links: IconLinks, color_mode:
 
 
 def table(columns: Sequence[TableColumn], rows: Iterable[list[str]]) -> list[str]:
-    """A GFM table: header, alignment row, then *rows*."""
-    lines = [
-        "| " + " | ".join(escape_cell(column.header) for column in columns) + " |",
-        "| " + " | ".join(_ALIGN_MARKERS.get(column.align, ":---") for column in columns) + " |",
-    ]
-    lines.extend("| " + " | ".join(cells) + " |" for cells in rows)
+    """An HTML table: header row, then one ``<tr>`` per row of *rows*."""
+    classes = [_ALIGN_CLASSES.get(column.align, "left") for column in columns]
+    head = "".join(
+        f'<th class="{cls}">{escape_cell(column.header)}</th>' for column, cls in zip(columns, classes, strict=False)
+    )
+    lines = ['<div class="table-wrap">', "<table>", f"<thead><tr>{head}</tr></thead>", "<tbody>"]
+    for cells in rows:
+        body = "".join(f'<td class="{cls}">{cell}</td>' for cell, cls in zip(cells, classes, strict=False))
+        lines.append(f"<tr>{body}</tr>")
+    lines += ["</tbody>", "</table>", "</div>"]
     return lines
 
 
@@ -276,7 +305,7 @@ def holiday_icons(record: DetailsRecord, row: dict) -> list[IconUse]:
     return [IconUse(icon, None, "holiday")] if icon else []
 
 
-def build_markdown(
+def build_html(
     record: DetailsRecord,
     config: CalendarConfig,
     run_paths: RunPaths,
@@ -284,7 +313,7 @@ def build_markdown(
     icon_paths: dict[IconUse, str],
     generated: datetime | None = None,
 ) -> str:
-    """The details document for one run."""
+    """The details document for one run, as a complete HTML5 page."""
     links = IconLinks(icon_paths, str(config.theme_v3.details.markdown.icon_mode or "file").lower())
     color_mode = str(config.theme_v3.details.markdown.color_mode or "swatch").lower()
     empty = escape_cell(config.theme_v3.details.markdown.empty_cell_text or "")
@@ -303,7 +332,20 @@ def build_markdown(
             lines += _exceptions_section(record, config, links, color_mode, empty)
         elif name == SECTION_HOLIDAYS:
             lines += _holidays_section(record, config, links, color_mode, empty, holiday_rows)
-    return "\n".join(lines).rstrip() + "\n"
+    title = escape_text(config.theme_v3.details.markdown.title_text or "Calendar Details")
+    head = [
+        "<!DOCTYPE html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f"<title>{title}</title>",
+        f"<style>{_STYLE}</style>",
+        "</head>",
+        "<body>",
+        "<main>",
+    ]
+    return "\n".join([*head, *lines, "</main>", "</body>", "</html>"]) + "\n"
 
 
 def _metadata(
@@ -315,22 +357,27 @@ def _metadata(
     title = config.theme_v3.details.markdown.title_text or "Calendar Details"
     start = format_datekey(getattr(config, "adjustedstart", ""))
     end = format_datekey(getattr(config, "adjustedend", ""))
-    lines = [f"# {escape_text(title)}", "", f"- **Visualization:** {escape_text(record.visualizer)}"]
+    lines = [f"<h1>{escape_text(title)}</h1>", '<ul class="meta">']
+    lines.append(f"<li><strong>Visualization:</strong> {escape_text(record.visualizer)}</li>")
     if start or end:
-        lines.append(f"- **Date range:** {start} – {end}")
+        lines.append(f"<li><strong>Date range:</strong> {start} – {end}</li>")
     theme_name = _theme_name(config)
     if theme_name:
-        lines.append(f"- **Theme:** {escape_text(theme_name)}")
+        lines.append(f"<li><strong>Theme:</strong> {escape_text(theme_name)}</li>")
     stamp = (generated or datetime.now()).strftime("%Y-%m-%d %H:%M")
-    lines.append(f"{GENERATED_PREFIX} {stamp}")
+    lines.append(f"<li><strong>Generated:</strong> {stamp}</li>")
     command = getattr(config, "command_line", "")
     if command:
-        lines.append(f"- **Command:** `{str(command).replace('`', "'")}`")
-    files = [f"[{run_paths.main.name}]({run_paths.main.name})"]
+        lines.append(f"<li><strong>Command:</strong> <code>{escape_text(command)}</code></li>")
+    files = [_file_link(run_paths.main.name)]
     if config.theme_v3.details.csv.enable:
-        files.append(f"[{run_paths.csv.name}]({run_paths.csv.name})")
-    lines += [f"- **Files:** {' · '.join(files)}", ""]
+        files.append(_file_link(run_paths.csv.name))
+    lines += [f"<li><strong>Files:</strong> {' · '.join(files)}</li>", "</ul>"]
     return lines
+
+
+def _file_link(name: str) -> str:
+    return f'<a href="{quote(name)}">{escape_text(name)}</a>'
 
 
 def _theme_name(config: CalendarConfig) -> str:
@@ -339,7 +386,7 @@ def _theme_name(config: CalendarConfig) -> str:
 
 
 def _heading(config: CalendarConfig, attr: str, default: str) -> list[str]:
-    return [f"## {escape_text(getattr(config.theme_v3.details.markdown, attr, None) or default)}", ""]
+    return [f"<h2>{escape_text(getattr(config.theme_v3.details.markdown, attr, None) or default)}</h2>"]
 
 
 def _plain_columns(entries: Any, config: CalendarConfig) -> list[TableColumn]:
@@ -362,12 +409,12 @@ def _events_section(
     columns = resolve_table_columns(config.theme_v3.details.markdown.columns, config)
     views = ordered_event_views(record, config)
     if not views or not columns:
-        return [*lines, "No events in the range.", ""]
+        return [*lines, "<p>No events in the range.</p>"]
 
     group_by = str(config.theme_v3.details.markdown.group_by or "none").strip()
     if group_by.lower() in ("", "none"):
         rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in views]
-        return [*lines, *table(columns, rows), ""]
+        return [*lines, *table(columns, rows)]
 
     attr = resolve_field(group_by)
     groups: dict[str, list[RowView]] = {}
@@ -375,9 +422,9 @@ def _events_section(
         value = getattr(view, attr)
         groups.setdefault("" if value is None else str(value), []).append(view)
     for value, members in groups.items():
-        lines += [f"### {escape_text(value) or '(none)'}", ""]
+        lines.append(f"<h3>{escape_text(value) or '(none)'}</h3>")
         rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in members]
-        lines += [*table(columns, rows), ""]
+        lines += table(columns, rows)
     return lines
 
 
@@ -400,21 +447,21 @@ def _colors_section(record: DetailsRecord, config: CalendarConfig, links: IconLi
         if note.color_source and note.color_source not in sources:
             sources.append(note.color_source)
     if not entries:
-        return [*lines, "No colors were assigned.", ""]
+        return [*lines, "<p>No colors were assigned.</p>"]
 
     columns = _fixed_columns(("Swatch", "center"), ("Color", "left"), ("Assigned to", "left"), ("Source", "left"))
     columns.append(_fixed_columns(("Events", "right"))[0])
     rows = [
         [
             links.ref(mark("swatch", color)),
-            f"`{escape_cell(color)}`",
+            f"<code>{escape_cell(color)}</code>",
             escape_cell(", ".join(labels)),
             escape_cell(", ".join(sources)),
             str(counts.get(key, 0)),
         ]
         for key, (color, labels, sources) in entries.items()
     ]
-    return [*lines, *table(columns, rows), ""]
+    return [*lines, *table(columns, rows)]
 
 
 def _symbols_section(
@@ -426,7 +473,7 @@ def _symbols_section(
     lines = _heading(config, "symbols_section_text", "Icons & Symbols")
     uses = document_icon_uses(record, config, holiday_rows)
     if not uses:
-        return [*lines, "No icons were drawn.", ""]
+        return [*lines, "<p>No icons were drawn.</p>"]
     meanings = {symbol.icon: symbol.meaning for symbol in record.symbols}
     used_by: dict[IconUse, int] = {}
     for note in record.events:
@@ -441,14 +488,14 @@ def _symbols_section(
     rows = [
         [
             links.ref(use),
-            f"`{escape_cell(use.label)}`" + (f" `{escape_cell(use.color)}`" if use.color else ""),
+            f"<code>{escape_cell(use.label)}</code>" + (f" <code>{escape_cell(use.color)}</code>" if use.color else ""),
             escape_cell(use.role),
             escape_cell(meanings.get(use) or ROLE_MEANINGS.get(use.role) or use.role.replace("_", " ").capitalize()),
             str(used_by.get(use, 0) or ""),
         ]
         for use in uses
     ]
-    return [*lines, *table(columns, rows), ""]
+    return [*lines, *table(columns, rows)]
 
 
 def _exceptions_section(
@@ -462,7 +509,7 @@ def _exceptions_section(
     columns = _plain_columns(config.theme_v3.details.markdown.exception_columns, config)
     if not record.exceptions or not columns:
         text = config.theme_v3.details.markdown.empty_exceptions_text or "Every item was drawn as scheduled."
-        return [*lines, escape_cell(text), ""]
+        return [*lines, f"<p>{escape_cell(text)}</p>"]
     views = [
         RowView(
             {
@@ -480,7 +527,7 @@ def _exceptions_section(
         for e in sorted(record.exceptions, key=lambda e: (e.datekey or e.start, e.task, e.kind))
     ]
     rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in views]
-    return [*lines, *table(columns, rows), ""]
+    return [*lines, *table(columns, rows)]
 
 
 def _holidays_section(
@@ -494,10 +541,10 @@ def _holidays_section(
     lines = _heading(config, "holidays_section_text", "Holidays & Special Days")
     columns = _plain_columns(config.theme_v3.details.markdown.holiday_columns, config)
     if not holiday_rows or not columns:
-        return [*lines, "No holidays or special days in the range.", ""]
+        return [*lines, "<p>No holidays or special days in the range.</p>"]
     views = [RowView({**row, "icons": holiday_icons(record, row)}) for row in holiday_rows]
     rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in views]
-    return [*lines, *table(columns, rows), ""]
+    return [*lines, *table(columns, rows)]
 
 
 def _fixed_columns(*specs: tuple[str, str]) -> list[TableColumn]:

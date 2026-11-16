@@ -239,7 +239,8 @@ def layout_callouts(
         layer_gap=float(config.theme_v3.timeline.labella.layer_gap),
         stack_offset=max(
             0.0,
-            float(min_layer_gap) - float(config.theme_v3.timeline.labella.layer_gap),
+            max(float(min_layer_gap), float(config.theme_v3.timeline.axis_gap or 0.0))
+            - float(config.theme_v3.timeline.labella.layer_gap),
         ),
         min_pos=config.theme_v3.timeline.labella.min_pos,
         max_pos=config.theme_v3.timeline.labella.max_pos,

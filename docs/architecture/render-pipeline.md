@@ -31,7 +31,7 @@ sequenceDiagram
     fact->>rend: render(config, coordinates, events, db)
     rend->>rend: _populate_tokens(config)  # TOKENS → self._tokens
     rend->>rend: _render_content(): day boxes → events/durations → chrome
-    rend->>rend: _write_run_details(): <stem>.md, <stem>.csv, icons/
+    rend->>rend: _write_run_details(): <stem>.html, <stem>.csv, icons/
     rend-->>run: VisualizationResult
 ```
 

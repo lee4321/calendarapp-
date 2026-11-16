@@ -7,7 +7,7 @@ its output stem, holding everything the run produced::
     output/<stem>/
         <stem>.svg          the visualization (``.txt`` for text-mini)
         <stem>_p2.svg       continuation pages, when the view paginates
-        <stem>.md           the details document
+        <stem>.html         the details document (HTML5, opens in a browser)
         <stem>.csv          the event data the run included
         icons/              one uniform-size SVG per icon the run drew
 
@@ -74,8 +74,8 @@ class RunPaths:
         return self.folder / f"{self.stem}_p{number}{suffix}"
 
     @property
-    def markdown(self) -> Path:
-        return self.folder / f"{self.stem}.md"
+    def html(self) -> Path:
+        return self.folder / f"{self.stem}.html"
 
     @property
     def csv(self) -> Path:
@@ -92,9 +92,11 @@ class RunPaths:
     def owned_paths(self) -> list[Path]:
         """What a run writes into its folder, as it stands on disk now."""
         stem = glob.escape(self.stem)
-        owned = {self.main, self.markdown, self.csv, self.icons_dir}
+        owned = {self.main, self.html, self.csv, self.icons_dir}
         owned.add(self.folder / f"{self.stem}.svg")
         owned.add(self.folder / f"{self.stem}.txt")
+        # The details document was Markdown before it was HTML.
+        owned.add(self.folder / f"{self.stem}.md")
         if self.folder.is_dir():
             for pattern in (
                 f"{stem}_p[0-9]*.*",

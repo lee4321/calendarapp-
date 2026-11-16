@@ -44,7 +44,7 @@ _PAGE_FLAGS: dict[str, list[str]] = {"weekly": ["--overflow"]}
 
 
 def capture(view: str, argv: list[str]) -> dict:
-    from renderers.details_page import DetailsPageWriter, as_columns  # ty: ignore[unresolved-import]
+    from renderers.details_page import DetailsPageWriter, as_columns  # ty: ignore[import-not-found]
 
     import ecalendar
 

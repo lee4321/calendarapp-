@@ -17,9 +17,9 @@
 # Style rules: `apply_to` is `<kind>:<role>` (kind text | box | line | icon) or a list of them;
 # `select` picks events or days by any of:
 #   all_events, any_event, color, company_holiday, date, date_overlap, event_type,
-#   federal_holiday, icon, milestone, min_match, nonworkday, notes, percent_complete,
-#   priority, priority_max, priority_min, resource_group, resource_names, rollup, task_name,
-#   value, wbs, weekend, workday.
+#   federal_holiday, icon, link_type, milestone, min_match, nonworkday, notes,
+#   percent_complete, priority, priority_max, priority_min, resource_group, resource_names,
+#   rollup, task_name, value, wbs, weekend, workday.
 
 theme:
   # Shown in the run's details document and the theme listing.
@@ -930,6 +930,9 @@ timescale:
     show: true
     # [one of: horizontal | vertical]
     orientation: horizontal
+    # Timeline: leave Saturday and Sunday (or ``--weekend-days``) off the axis and its bands.
+    # [true | false]
+    hide_weekends: false
     # Gap between the axis line and its nearest row.
     # [a number]
     padding: 4.0
@@ -1060,6 +1063,10 @@ timescale:
         fill_palette: null
         # [a number]
         fill_opacity: 0.3
+        # Also shade the columns of weekend and holiday days in their ``holidays`` colour and opacity.
+        # Alone (no ``fill`` / ``fill_palette``) only those days are shaded.  Needs a single-day row.
+        # [true | false]
+        holidays: false
       holidays:
         # True hides observances that do not close the office.
         # [true | false]
@@ -1221,6 +1228,10 @@ timescale:
         fill_palette: null
         # [a number]
         fill_opacity: 0.3
+        # Also shade the columns of weekend and holiday days in their ``holidays`` colour and opacity.
+        # Alone (no ``fill`` / ``fill_palette``) only those days are shaded.  Needs a single-day row.
+        # [true | false]
+        holidays: false
       holidays:
         # True hides observances that do not close the office.
         # [true | false]
@@ -1410,10 +1421,12 @@ durations:
 continuation:
   # [true | false]
   show: true
+  # A name, or ``[horizontal, vertical]``: the default points along the timeline in either
+  # orientation.
   # [text or a list of text]
-  icon_before: arrow-left
+  icon_before: [arrow-left, arrow-up]
   # [text or a list of text]
-  icon_after: arrow-right
+  icon_after: [arrow-right, arrow-down]
   # [a number]
   icon_height: 8.0
   # [text (may be left unset)]
@@ -1624,6 +1637,11 @@ timeline:
   duration_side: opposite
   # [a number]
   duration_offset_y: 20.0
+  # Gap between the axis and the nearest event box and duration bar alike.  Set, it replaces
+  # ``events.row_gap`` as the first-row gap and ``duration_offset_y`` with its built-in floors; the
+  # timescale rows beside the axis still push both out.  ``None`` keeps those separate values.
+  # [a number (may be left unset)]
+  axis_gap: null
   # [a number]
   duration_lane_gap_y: 8.0
   labella:
@@ -1795,6 +1813,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: icon
       # [text (may be left unset)]
@@ -1820,6 +1841,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -1845,6 +1869,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -1870,6 +1897,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -1895,6 +1925,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -1920,6 +1953,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -1945,6 +1981,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: icon
       # [text (may be left unset)]
@@ -1970,6 +2009,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: icon
       # [text (may be left unset)]
@@ -1995,6 +2037,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2020,6 +2065,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2045,6 +2093,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2070,6 +2121,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2095,6 +2149,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2120,6 +2177,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2145,6 +2205,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2170,6 +2233,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]
@@ -2195,6 +2261,9 @@ gantt:
       wrap: false
       # [true | false]
       truncate: true
+      # Squeeze text that overflows the column horizontally instead of ending it in an ellipsis.
+      # [true | false]
+      compress: false
       # [one of: text | icon]
       render: text
       # [text (may be left unset)]

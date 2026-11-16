@@ -25,8 +25,8 @@ from renderers.details_record import (
     split_reference,
 )
 from renderers.event_csv import RENDER_COLUMNS, build_event_csv
+from renderers.html_details import build_html, escape_cell
 from renderers.icon_export import export_icons, icon_filename
-from renderers.markdown_details import build_markdown, escape_cell
 from renderers.run_details import write_run_details
 from shared.run_paths import RunPaths
 
@@ -137,10 +137,10 @@ def test_unresolvable_icons_are_left_out(tmp_path):
     assert export_icons([IconUse("nope", None, "x")], paths, 16, lambda name: None) == {}
 
 
-# ── Markdown ─────────────────────────────────────────────────────────────────
+# ── HTML document ─────────────────────────────────────────────────────────────────
 
 
-def _markdown(tmp_path, **overrides) -> tuple[str, RunPaths]:
+def _html(tmp_path, **overrides) -> tuple[str, RunPaths]:
     record = _record()
     config = _config(**overrides)
     paths = RunPaths.for_output("chart.svg", root=tmp_path)
@@ -148,15 +148,16 @@ def _markdown(tmp_path, **overrides) -> tuple[str, RunPaths]:
         {"date": "2026-01-01", "name": "New Year's Day", "raw_name": "New Year's Day", "kind": "Federal Holiday"}
     ]
     icon_paths = export_icons(record.all_icon_uses(), paths, 16, lambda name: _ICON)
-    text = build_markdown(record, config, paths, holidays, icon_paths, generated=datetime(2026, 9, 14, 12, 0))
+    text = build_html(record, config, paths, holidays, icon_paths, generated=datetime(2026, 9, 14, 12, 0))
     return text, paths
 
 
 def test_document_sections_and_icon_links_resolve(tmp_path):
-    text, paths = _markdown(tmp_path)
-    for heading in ("## Events", "## Color Key", "## Icons & Symbols", "## Exceptions", "## Holidays & Special Days"):
-        assert heading in text
-    links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
+    text, paths = _html(tmp_path)
+    assert text.startswith("<!DOCTYPE html>")
+    for heading in ("Events", "Color Key", "Icons &amp; Symbols", "Exceptions", "Holidays &amp; Special Days"):
+        assert f"<h2>{heading}</h2>" in text
+    links = re.findall(r'<img [^>]*src="([^"]+)"', text)
     assert links
     for link in links:
         assert (paths.folder / link).is_file(), link
@@ -164,22 +165,22 @@ def test_document_sections_and_icon_links_resolve(tmp_path):
     for file in paths.icons_dir.iterdir():
         assert f"icons/{file.name}" in referenced
     assert "Did not fit in its day" in text
-    assert "- **Generated:** 2026-09-14 12:00" in text
+    assert "<li><strong>Generated:</strong> 2026-09-14 12:00</li>" in text
 
 
 def test_cells_are_escaped_aligned_and_indented(tmp_path):
-    text, _ = _markdown(tmp_path)
-    assert "Kickoff \\| plan" in text
+    text, _ = _html(tmp_path)
+    assert "Kickoff | plan" in text
     assert "line one<br>line two" in text
-    assert "| ---: |" in text or "---: |" in text
+    assert '<td class="right">' in text
     assert "&nbsp;&nbsp;Build" in text
 
 
 def test_group_by_and_color_rank_sort(tmp_path):
-    text, _ = _markdown(tmp_path, details_md_group_by="category", details_md_sort=["color_rank", "start_date"])
-    assert "### milestone" in text and "### duration" in text
-    grouped, _ = _markdown(tmp_path, details_md_sort=["color_rank", "start_date"])
-    events = grouped.split("## Events", 1)[1].split("## Color Key", 1)[0]
+    text, _ = _html(tmp_path, details_md_group_by="category", details_md_sort=["color_rank", "start_date"])
+    assert "<h3>milestone</h3>" in text and "<h3>duration</h3>" in text
+    grouped, _ = _html(tmp_path, details_md_sort=["color_rank", "start_date"])
+    events = grouped.split("<h2>Events</h2>", 1)[1].split("<h2>Color Key</h2>", 1)[0]
     assert events.index("Build") < events.index("Kickoff")
 
 
@@ -187,13 +188,13 @@ def test_icon_mode_name_and_empty_exceptions(tmp_path):
     record = DetailsRecord("gantt", [_row("A", "20260105")])
     config = _config(details_md_icon_mode="inline")
     record.record_icon(IconUse("check", None, "event"), record.events[0])
-    text = build_markdown(record, config, RunPaths.for_output("c.svg", root=tmp_path), [], {})
-    assert "`check`" in text
+    text = build_html(record, config, RunPaths.for_output("c.svg", root=tmp_path), [], {})
+    assert "<code>check</code>" in text
     assert "Every item was drawn as scheduled." in text
 
 
 def test_escape_cell_handles_html_and_pipes():
-    assert escape_cell("a|b<c>&d") == "a\\|b&lt;c&gt;&amp;d"
+    assert escape_cell("a|b<c>&d") == "a|b&lt;c&gt;&amp;d"
 
 
 # ── CSV ──────────────────────────────────────────────────────────────────────
@@ -231,9 +232,9 @@ def test_write_run_details_honours_each_switch(tmp_path):
     paths = RunPaths.for_output("chart.svg", root=tmp_path)
     config = _config(include_details_icons=False, include_details_csv=False)
     written = write_run_details(_record(), config, None, paths)
-    assert written == [paths.markdown]
+    assert written == [paths.html]
     assert not paths.icons_dir.exists()
-    assert "`diamond-fill #1f77b4`" not in paths.markdown.read_text()
+    assert "<code>diamond-fill #1f77b4</code>" not in paths.html.read_text()
 
 
 def _theme_with_details(details: dict) -> dict:

@@ -137,10 +137,10 @@ def test_subcommand_renders(
         assert actual_output.stat().st_size > 0, f"{label} produced an empty output file"
         if meta.get("run_folder"):
             stem = Path(basename).stem
-            document = run_folder / f"{stem}.md"
+            document = run_folder / f"{stem}.html"
             assert document.exists(), f"{label} wrote no details document"
             assert (run_folder / f"{stem}.csv").exists(), f"{label} wrote no event CSV"
-            links = re.findall(r"!\[[^\]]*\]\((icons/[^)]+)\)", document.read_text(encoding="utf-8"))
+            links = re.findall(r'<img [^>]*src="(icons/[^"]+)"', document.read_text(encoding="utf-8"))
             for link in links:
                 assert (run_folder / link).is_file(), f"{label} links a missing icon file {link}"
             icon_files = {f"icons/{p.name}" for p in (run_folder / "icons").glob("*.svg")}

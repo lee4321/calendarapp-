@@ -17,8 +17,8 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from renderers.event_csv import build_event_csv
+from renderers.html_details import build_html, document_icon_uses
 from renderers.icon_export import export_icons
-from renderers.markdown_details import build_markdown, document_icon_uses
 from shared.holiday_listing import holiday_special_rows
 
 if TYPE_CHECKING:
@@ -83,9 +83,9 @@ def write_run_details(
         written.extend(run_paths.folder / path for path in sorted(set(icon_paths.values())))
 
     if want_markdown:
-        text = build_markdown(record, config, run_paths, holiday_rows, icon_paths, generated)
-        run_paths.markdown.write_text(text, encoding="utf-8")
-        written.append(run_paths.markdown)
+        text = build_html(record, config, run_paths, holiday_rows, icon_paths, generated)
+        run_paths.html.write_text(text, encoding="utf-8")
+        written.append(run_paths.html)
 
     if want_csv:
         run_paths.csv.write_text(build_event_csv(record, config), encoding="utf-8", newline="")

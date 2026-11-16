@@ -146,7 +146,7 @@ def test_mini_week_number_formatting_applied():
     renderer = _CaptureRenderer()
     mini = MiniCalendarRenderer()
     # Capture the mini renderer's text through the capture renderer.
-    mini._draw_text = renderer._draw_text  # ty: ignore[invalid-assignment]
+    mini._draw_text = renderer._draw_text
     mini._draw_week_number(config, x=0, y=0, w=10, h=10, wn_value=7)
 
     assert "WN7" in renderer.text_calls

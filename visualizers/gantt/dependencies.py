@@ -1,5 +1,5 @@
 """
-Gantt dependency arrows: resolution and curved-leader routing.
+Gantt dependency arrows: resolution and orthogonal routing.
 
 Links are resolved against ``events.source_id`` -- the identifier the
 source system assigned -- and each one is drawn from the edge its type
@@ -25,26 +25,21 @@ schedule most overlapping work is expressed as ``SS``/``FF``, and
 forcing those to finish-to-start geometry would draw correct schedules
 as backward-running arrows.
 
-Routing follows the PIT leader algorithm rather than the orthogonal
-dogleg the requirements first described: a short perpendicular stub out
-of the exit edge, a cubic bezier across the gap
-(:func:`vendor.labella.renderer.hCurveBetween` -- control points on the
-horizontal midline, so the curve leaves and arrives tangentially), and a
-matching stub into the entry edge.  The stubs are what keep the curve
-from forming a cusp where it meets a bar, exactly as
-``pit/labella_adapter._append_perp_stub`` does for callout leaders.
+Routing is orthogonal: only horizontal and vertical segments.  The
+normal shape is out-down-in -- a run out of the exit edge, one vertical
+channel, a run into the entry edge -- with the channel moved sideways to
+miss the bars of the rows it passes.  When no clear channel exists (a
+backward link) the arrow folds into a five-segment dogleg that travels
+along the gap between two rows, where no bar is.
 
 The arrowhead is an SVG ``<marker>`` with ``orient="auto"``, so it points
-along the curve's tangent instead of being fixed left or right.
-
-A backward link -- successor starting before its predecessor ends -- is
-the same construction; the curve simply doubles back.  No collision
-avoidance is attempted, so arrows may cross other bars.
+along the final segment instead of being fixed left or right.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from renderers.details_record import (
@@ -96,7 +91,7 @@ class RowAnchor:
 
 @dataclass(frozen=True)
 class ArrowRoute:
-    """A curved leader: its SVG path plus where it starts and ends.
+    """An orthogonal leader: its SVG path plus where it starts and ends.
 
     ``head_dir`` is retained for callers that need to know which way the
     arrow travels, but the drawn arrowhead orients itself from the path
@@ -324,64 +319,128 @@ def assign_cross_page_references(
     return references, unnumbered
 
 
+#: How far past the nearer stub an open-ended vertical channel may sit, points.
+_CHANNEL_REACH = 40.0
+
+#: Clearance a vertical channel keeps from a bar it passes, in points.
+_CHANNEL_MARGIN = 2.0
+
+#: Spacing of candidate channel positions, in points.
+_CHANNEL_STEP = 2.0
+
+
+def _blocked(x: float, obstacles: Sequence[RowAnchor]) -> int:
+    """How many obstacle bars a vertical run at *x* would cut through."""
+    return sum(1 for o in obstacles if o.left - _CHANNEL_MARGIN <= x <= o.right + _CHANNEL_MARGIN)
+
+
+def _pick_channel(lo: float, hi: float, near: float, obstacles: Sequence[RowAnchor]) -> float | None:
+    """Closest x to *near* in ``[lo, hi]`` that clears every obstacle, else None."""
+    if hi < lo:
+        return None
+    steps = int((hi - lo) / _CHANNEL_STEP)
+    candidates = sorted({lo, hi, *(lo + i * _CHANNEL_STEP for i in range(steps + 1))}, key=lambda x: abs(x - near))
+    for x in candidates:
+        if not _blocked(x, obstacles):
+            return x
+    return None
+
+
 def route_arrow(
     predecessor: RowAnchor,
     successor: RowAnchor,
     link_type: str,
     stub: float = DEFAULT_STUB,
+    obstacles: Sequence[RowAnchor] = (),
+    row_h: float = 0.0,
+    entry_run: float | None = None,
+    bar_h: float | None = None,
 ) -> ArrowRoute:
-    """Route one arrow between two anchors, per the type's edges.
+    """Route one arrow between two anchors using only horizontal and vertical runs.
 
-    The turn line sits clear of both the exit and the entry by *stub*, so
-    a forward link runs out-across-in and a backward link folds the same
-    three segments into a dogleg.
+    The preferred shape is out-down-in: a horizontal run out of the exit
+    edge, one vertical run in a clear channel, and a horizontal run into
+    the entry edge.  The channel is placed as close to the exit as
+    *obstacles* (the bars of the rows the vertical run passes) allow.
+    *entry_run* is the minimum length of the final straight run into the
+    successor -- the renderer passes the arrowhead size.  *bar_h*, the
+    drawn bar height, lets a start-to-start arrow begin on the lower left
+    corner of the predecessor's bar instead of at its vertical centre.
     """
     exit_side, exit_dir, entry_side, entry_dir = _ANCHORS.get(link_type.upper(), _ANCHORS["FS"])
 
     exit_x = predecessor.edge(exit_side)
     entry_x = successor.edge(entry_side)
+    y1, y2 = predecessor.y, successor.y
+    if bar_h and link_type.upper() == "SS":
+        y1 += bar_h / 2
 
-    # Stubs stand the curve off each bar so it meets the edge travelling
-    # perpendicular to it -- the same trick PIT uses to avoid a cusp where
-    # a leader meets its axis dot.
-    exit_stub = (exit_x + exit_dir * stub, predecessor.y)
-    entry_stub = (entry_x + entry_dir * stub, successor.y)
+    # The last horizontal run must be at least as long as the arrowhead so
+    # the head sits on a straight segment and points squarely into the bar.
+    exit_stub = exit_x + exit_dir * stub
+    entry_stub = entry_x + entry_dir * max(stub, entry_run or 0.0)
+    head_dir = -entry_dir
 
-    return ArrowRoute(
-        path_d=curved_path((exit_x, predecessor.y), exit_stub, entry_stub, (entry_x, successor.y)),
-        points=[
-            (exit_x, predecessor.y),
-            exit_stub,
-            entry_stub,
-            (entry_x, successor.y),
-        ],
-        head_dir=-entry_dir,
+    def build(*xy: tuple[float, float]) -> ArrowRoute:
+        points = [(exit_x, y1), *xy, (entry_x, y2)]
+        return ArrowRoute(
+            path_d=orthogonal_path(points),
+            points=points,
+            head_dir=head_dir,
+        )
+
+    if y1 == y2 and (entry_x - exit_x) * exit_dir > 0 and exit_dir == -entry_dir:
+        return build()
+
+    # Three segments: one vertical channel xa.  It must lie on the exit
+    # side of the exit stub and on the approach side of the entry stub.
+    lo, hi = -math.inf, math.inf
+    for bound, direction in ((exit_stub, exit_dir), (entry_stub, entry_dir)):
+        if direction > 0:
+            lo = max(lo, bound)
+        else:
+            hi = min(hi, bound)
+    if math.isinf(hi):
+        hi = lo + _CHANNEL_REACH
+    if math.isinf(lo):
+        lo = hi - _CHANNEL_REACH
+    # A finish-to-start arrow runs straight out of the finish edge and turns
+    # down as late as it can, just short of the successor's start, so it
+    # always arrives horizontally on the left side of the bar.
+    near = entry_stub if link_type.upper() == "FS" else exit_stub
+    xa = _pick_channel(lo, hi, near, obstacles)
+    if xa is not None:
+        return build((xa, y1), (xa, y2))
+
+    # Five segments.  Stay straight along the predecessor's row to the
+    # nearest clear column (the exit stub when none is), drop there, and
+    # make the jog in the gap just above the successor, so nothing turns
+    # down-and-back at the exit.
+    step = 1.0 if y2 >= y1 else -1.0
+    half = row_h / 2 if row_h > 0 else abs(y2 - y1) / 2 or 1.0
+    gap_y = y2 - step * half
+    reach = _CHANNEL_REACH * exit_dir
+    xv = _pick_channel(*sorted((exit_stub, exit_stub + reach)), exit_stub, obstacles)
+    if xv is None:
+        xv = exit_stub
+    return build(
+        (xv, y1),
+        (xv, gap_y),
+        (entry_stub, gap_y),
+        (entry_stub, y2),
     )
 
 
-def curved_path(
-    start: tuple[float, float],
-    exit_stub: tuple[float, float],
-    entry_stub: tuple[float, float],
-    end: tuple[float, float],
-) -> str:
-    """``M`` start, ``L`` out to the stub, ``C`` across, ``L`` in to the end.
-
-    The curve is :func:`vendor.labella.renderer.hCurveBetween`, the same
-    primitive the PIT callout leaders are built from: a cubic whose
-    control points sit on the horizontal midline between its endpoints,
-    so it leaves and arrives horizontally.
-    """
-    from vendor.labella.renderer import hCurveBetween, lineTo, moveTo
-
-    return " ".join(
-        [
-            moveTo(list(start)),
-            lineTo(list(exit_stub)),
-            hCurveBetween(list(exit_stub), list(entry_stub)),
-            lineTo(list(end)),
-        ]
-    )
+def orthogonal_path(points: Sequence[tuple[float, float]]) -> str:
+    """``M`` the first point, ``L`` through the rest, dropping collinear joints."""
+    kept = [points[0]]
+    for i in range(1, len(points) - 1):
+        (px, py), (cx, cy), (nx, ny) = kept[-1], points[i], points[i + 1]
+        if (px == cx == nx) or (py == cy == ny):
+            continue
+        kept.append(points[i])
+    kept.append(points[-1])
+    return " ".join([_moveTo(list(kept[0])), *(_lineTo(list(p)) for p in kept[1:])])
 
 
 def stub_route(successor: RowAnchor, length: float, stub: float = DEFAULT_STUB) -> ArrowRoute:

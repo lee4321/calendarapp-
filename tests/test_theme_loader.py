@@ -243,6 +243,7 @@ class TestSchema:
         ("MiniCalendar", "event_icon_opacity"),
         ("WeeklyDayBox", "hash_pattern_opacity"),
         ("Pit", "leader_label_anchor"),
+        ("Timeline", "axis_gap"),
         ("CompactPlan", "show_axis_legend"),
         ("CompactPlan", "legend_axis_text"),
         ("Blockplan", "band_label_column_ratio"),

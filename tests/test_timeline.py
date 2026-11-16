@@ -2254,34 +2254,19 @@ def test_a_primary_tick_row_is_right_of_a_vertical_axis(tmp_path):
     assert labels and all(c["x"] > axis_x for c in labels)
 
 
-def test_holiday_marks_show_each_flag_with_its_date(tmp_path):
+def test_a_holiday_row_is_a_band_in_the_timescale_stack_with_each_flag(tmp_path):
     db = _HolidayDB(["20260216", "20260406"])
     _c, renderer, _svg = _render_timescale(tmp_path, primary=[{"label": "Holidays", "unit": "holiday"}], db=db)
     assert [c["icon"] for c in renderer.icon_calls] == ["flag-us", "flag-us"]
-    dates = [c["text"] for c in renderer.text_calls if c.get("css_class") == "ec-holiday-date"]
-    assert dates == ["2/16", "4/6"]
+    assert not [c for c in renderer.text_calls if c.get("css_class") == "ec-holiday-date"]
 
 
-def test_holiday_marks_can_drop_their_dates_or_vanish(tmp_path):
-    db = _HolidayDB(["20260216"])
-    rows = [{"label": "Holidays", "unit": "holiday"}]
-    _c, no_dates, _s = _render_timescale(tmp_path / "a", primary=rows, db=db, theme={"holidays": {"show_dates": False}})
-    assert no_dates.icon_calls and not [c for c in no_dates.text_calls if c.get("css_class") == "ec-holiday-date"]
-    _c, none, _s = _render_timescale(tmp_path / "b", primary=rows, db=db, theme={"holidays": {"show_icons": False}})
-    assert none.icon_calls == []
-
-
-def test_holiday_marks_follow_their_side_of_the_axis(tmp_path):
+def test_a_holiday_row_follows_its_side_of_the_axis(tmp_path):
     db = _HolidayDB(["20260216"])
     rows = [{"label": "Holidays", "unit": "holiday"}]
     _c, up, up_svg = _render_timescale(tmp_path / "a", primary=rows, db=db)
-    _c, down, down_svg = _render_timescale(tmp_path / "b", secondary=rows, db=db)
-    assert (
-        up.icon_calls[0]["y"] < _axis(up_svg)[1] < down.icon_calls[0]["y"] - 0
-        or down.icon_calls[0]["y"] > _axis(down_svg)[1]
-    )
-    assert up.icon_calls[0]["y"] < _axis(up_svg)[1]
-    assert down.icon_calls[0]["y"] > _axis(down_svg)[1]
+    _c, down, _down_svg = _render_timescale(tmp_path / "b", secondary=rows, db=db)
+    assert up.icon_calls[0]["y"] < _axis(up_svg)[1] < down.icon_calls[0]["y"]
 
 
 def test_rows_without_a_tick_facet_are_bands_at_the_page_edges(tmp_path):
@@ -2328,3 +2313,41 @@ def test_bars_clear_the_rows_beside_the_axis_on_their_side(tmp_path):
     _c, plain, svg_plain = _render_timescale(tmp_path / "b", events=[ev])
     bar = lambda r: min(b["y"] for b in r.rect_calls if b.get("css_class") == "ec-duration-bar")  # noqa: E731
     assert bar(with_marks) - _axis(svg)[1] >= bar(plain) - _axis(svg_plain)[1]
+
+
+def _fills(renderer):
+    return [r for r in renderer.rect_calls if r.get("css_class") == "ec-vline-fill"]
+
+
+def test_a_vfill_row_shades_a_column_down_the_chart_between_the_band_stacks(tmp_path):
+    db = _HolidayDB(["20260216"])
+    row = {"unit": "date", "vfill": {"fill": "navy", "fill_opacity": 0.2}}
+    _c, renderer, _svg = _render_timescale(tmp_path, primary=[row], secondary=[{"unit": "dow"}], db=db)
+    fills = _fills(renderer)
+    assert len(fills) > 100  # one column per day
+    assert all(f["fill"] == "navy" and f["fill_opacity"] == 0.2 for f in fills)
+    _c, none, _s = _render_timescale(tmp_path / "n", primary=[{"unit": "date"}], db=db)
+    assert not _fills(none)
+
+
+def test_a_vfill_with_holidays_shades_only_the_nonworking_days(tmp_path):
+    db = _HolidayDB(["20260216"])
+    db.is_government_nonworkday = lambda daykey, country=None: daykey == "20260216"
+    row = {"unit": "date", "vfill": {"holidays": True}}
+    _c, renderer, _svg = _render_timescale(tmp_path, primary=[row], db=db)
+    assert len(_fills(renderer)) == 1
+
+
+def test_hide_weekends_leaves_saturday_and_sunday_off_the_axis_bands(tmp_path):
+    shown = _render_timescale(tmp_path / "a", primary=[{"unit": "dow", "format": "dd"}])[1]
+    hidden = _render_timescale(
+        tmp_path / "b",
+        primary=[{"unit": "dow", "format": "dd"}],
+        theme={"timescale": {"axis": {"hide_weekends": True}}},
+    )[1]
+
+    def labels(renderer):
+        return [c["text"] for c in renderer.text_calls if c["text"] in {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"}]
+
+    assert "Sa" in labels(shown) and "Su" in labels(shown)
+    assert labels(hidden) and "Sa" not in labels(hidden) and "Su" not in labels(hidden)

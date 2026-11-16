@@ -295,7 +295,8 @@ def pack_callouts(
     row_stride = extent_v + row_gap
     # The innermost row clears whichever is larger: the theme's row gap, or
     # the furniture the axis already draws in that band.
-    v0 = max(row_gap, float(min_layer_gap))
+    axis_gap = config.theme_v3.timeline.axis_gap
+    v0 = max(row_gap if axis_gap is None else float(axis_gap), float(min_layer_gap))
 
     if max_extent is None:
         max_rows = _UNBOUNDED_ROW_CAP

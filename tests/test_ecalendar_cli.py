@@ -180,7 +180,7 @@ def test_to_run_paths_gives_each_run_its_own_folder():
     assert paths.main == Path("output/chart/chart.svg")
     assert paths.page(1) == paths.main
     assert paths.page(2) == Path("output/chart/chart_p2.svg")
-    assert paths.markdown == Path("output/chart/chart.md")
+    assert paths.html == Path("output/chart/chart.html")
     assert paths.csv == Path("output/chart/chart.csv")
     assert paths.icons_dir == Path("output/chart/icons")
     assert paths.icon("../../escape.svg") == Path("output/chart/icons/escape.svg")

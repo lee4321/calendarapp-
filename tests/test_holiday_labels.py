@@ -113,7 +113,7 @@ def test_holiday_rows_collapse_a_shared_name_onto_one_row():
 
 def test_the_details_document_lists_holidays_with_their_country_code(tmp_path):
     from renderers.details_record import DetailsRecord
-    from renderers.markdown_details import build_markdown
+    from renderers.html_details import build_html
     from shared.holiday_listing import holiday_special_rows
     from shared.run_paths import RunPaths
 
@@ -121,7 +121,7 @@ def test_the_details_document_lists_holidays_with_their_country_code(tmp_path):
     config.country = "US,UA"
     days = [date(2026, 7, 1) + timedelta(days=i) for i in range(31)]
     rows = holiday_special_rows((d.strftime("%Y%m%d") for d in days), config, _StubDB(_HOLIDAYS, _SPECIALS))
-    text = build_markdown(DetailsRecord("mini"), config, RunPaths.for_output("c.svg", root=tmp_path), rows, {})
+    text = build_html(DetailsRecord("mini"), config, RunPaths.for_output("c.svg", root=tmp_path), rows, {})
 
     assert "UA - Ukrainian Statehood Day" in text
     assert "US - Independence Day" in text

@@ -1,6 +1,6 @@
 """The companion SVG pages -- details, key, overflow -- no longer exist.
 
-The run's details document replaced them (see renderers/markdown_details.py),
+The run's details document replaced them (see renderers/html_details.py),
 so no view writes one, no flag or config field turns one on, and a theme that
 still configures one is rejected.
 """

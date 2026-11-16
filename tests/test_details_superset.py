@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from renderers.markdown_details import escape_cell
+from renderers.html_details import escape_cell
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = json.loads((REPO_ROOT / "tests" / "fixtures" / "details_superset.json").read_text(encoding="utf-8"))
@@ -110,7 +110,7 @@ def _render(view: str, argv: list[str], theme: Path) -> str:
             timeout=120,
         )
         assert result.returncode == 0, result.stderr
-        return (folder / f"{stem}.md").read_text(encoding="utf-8")
+        return (folder / f"{stem}.html").read_text(encoding="utf-8")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -127,7 +127,7 @@ def _sub_line_values(text: str) -> list[str]:
 def test_details_document_lists_everything_the_page_did(view: str, tmp_path: Path) -> None:
     case = FIXTURE[view]
     document = _render(view, case["argv"], _superset_theme(tmp_path))
-    table_lines = [line for line in document.splitlines() if line.startswith("|")]
+    table_lines = [line for line in document.splitlines() if line.startswith("<tr>")]
 
     missing: list[str] = []
     unmarked: list[str] = []
@@ -146,7 +146,7 @@ def test_details_document_lists_everything_the_page_did(view: str, tmp_path: Pat
                 index = row["name_column"]
                 label = row["cells"][index] if index is not None else next((c for c in row["cells"] if c), "")
                 needle = escape_cell(label)
-                if not any(needle in line and "![" in line for line in table_lines):
+                if not any(needle in line and "<img " in line for line in table_lines):
                     unmarked.append(f"{section['title']}: {label!r}")
 
     assert not missing, f"{view}: the details document leaves out {len(missing)} value(s): {missing[:10]}"

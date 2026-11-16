@@ -93,16 +93,9 @@ def test_today_comes_from_the_shared_theme_block():
 def test_the_default_theme_declares_both_band_stacks():
     """Both stacks come from the version-3.0 default theme: the same rows for every view."""
     scale = load_theme("default").timescale
-    assert [row.unit for row in scale.primary] == ["fiscal_quarter", "fiscal_period", "month", "dow", "date", "holiday"]
-    assert [row.height for row in scale.primary] == [12, 12, 12, 10, 10, 10]
-    assert [row.unit for row in scale.secondary] == [
-        "holiday",
-        "date",
-        "dow",
-        "month",
-        "fiscal_period",
-        "fiscal_quarter",
-    ]
+    assert [row.unit for row in scale.primary] == ["month", "dow", "date", "holiday"]
+    assert [row.height for row in scale.primary] == [10, 10, 10, 10]
+    assert [row.unit for row in scale.secondary] == ["holiday", "date", "dow", "month"]
 
 
 # ── Theme section ─────────────────────────────────────────────────────────

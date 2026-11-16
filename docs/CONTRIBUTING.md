@@ -26,7 +26,7 @@ The architecture reading order lives in `docs/architecture/README.md`
   visualizers × 3 themes plus text-mini — 28 run folders, 889 files — and
   diffs them against the baseline in `output/_refcorpus/`, ignoring the
   `<desc>` metadata block and the details document's `Generated:` line.
-  Whole run folders are compared, so the `.md` details document, the `.csv`
+  Whole run folders are compared, so the `.html` details document, the `.csv`
   and every captured `icons/*.svg` weigh as much as the page SVG.
   - The baseline is **local**: `output/` is gitignored, so a fresh clone or
     worktree has none. Render one first, or `check` reports every file as

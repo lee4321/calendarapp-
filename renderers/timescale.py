@@ -79,6 +79,8 @@ class Cell:
     icons: tuple[CellIcon, ...] = ()
     continues_before: bool = False
     continues_after: bool = False
+    #: A single day shaded as a weekend or holiday (``fill`` is then its ``holidays`` tint).
+    nonworkday: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +250,7 @@ def _plan_row(
     border = row.border or band_border(theme)
     groups = _groups(row, all_days, ctx)
     cells = _cells(row, groups, span, ctx, text, day_styles, all_days)
-    if mode == "axis" and row.unit == "holiday":
+    if False:  # holiday rows draw as cells with icons on every view
         return RowPlan(
             index=index,
             row=row,
@@ -321,6 +323,8 @@ def _vfills(row: TimescaleRow, cells: list[Cell], ctx: ScaleContext) -> tuple[tu
         color = colors[i % len(colors)] if colors else spec.fill
         if color:
             out.append((c.a, c.b, color, spec.fill_opacity))
+        if spec.holidays and c.nonworkday and c.fill:
+            out.append((c.a, c.b, c.fill, c.fill_opacity))
     return tuple(out)
 
 
@@ -431,12 +435,14 @@ def _cells(
         i = _origin_index(piece.start, whole)
         fill, fill_opacity = (colors[i % len(colors)], opacity) if colors else (flat_fill, opacity)
         icons: tuple[CellIcon, ...] = ()
+        nonworkday = False
         single_day = row.unit in _DAY_UNITS and (piece.end_exclusive - piece.start).days >= 1
         if single_day:
             style = day_styles.get(piece.start)
             if style is not None:
                 if style.is_nonworkday and style.fill is not None:
                     fill, fill_opacity = style.fill, style.fill_opacity
+                    nonworkday = True
                 icons = _holiday_icons(row, style, ctx)
             icons += tuple(CellIcon(n, c) for n, c in icons_by_day.get(piece.start, ()))
         label = piece.label if row.unit not in {"holiday", "icon"} else ""
@@ -455,6 +461,7 @@ def _cells(
                 icons,
                 piece.continues_before,
                 piece.continues_after,
+                nonworkday,
             )
         )
     return out
@@ -525,14 +532,15 @@ def draw_cells(renderer: Any, plan: Plan, frame: Frame, cross0: float, sign: flo
                 **stroke_attrs(rp.border),
                 css_class="ec-band-cell",
             )
-            if cell.icons and not frame.vertical:
+            if cell.icons:
+                # The cell's page rectangle: wide along a horizontal axis, tall along a vertical one.
                 renderer._draw_cell_icons(
                     [(i.name, i.color) for i in cell.icons],
-                    cell.a,
-                    cell.b - cell.a,
-                    lo,
-                    rp.height,
-                    rp.height * 0.65,
+                    x,
+                    w,
+                    y,
+                    h,
+                    min(rp.height * 0.65, h * 0.9),
                     css_class="ec-holiday-icon" if rp.row.unit == "holiday" else "ec-nwd-icon",
                 )
             elif cell.show_label:
@@ -709,12 +717,12 @@ def _draw_label(
 def split_axis_rows(rows: Sequence[TimescaleRow]) -> tuple[list[TimescaleRow], list[TimescaleRow]]:
     """``(beside, edge)``: the rows an axis view draws along the axis, and those it draws as bands at the page edge.
 
-    A row with a ``tick`` facet draws as ticks and labels, and a ``holiday`` row as
-    icons with their dates, both beside the axis, nearest row first.  Every other
-    row is a band of cells at the outer edge of its side.
+    A row with a ``tick`` facet draws as ticks and labels beside the axis, nearest
+    row first.  Every other row, ``holiday`` rows included, is a band of cells at
+    the outer edge of its side, in theme order.
     """
-    beside = [r for r in rows if r.tick is not None or r.unit == "holiday"]
-    edge = [r for r in rows if r.tick is None and r.unit != "holiday"]
+    beside = [r for r in rows if r.tick is not None]
+    edge = [r for r in rows if r.tick is None]
     return beside, edge
 
 
@@ -848,8 +856,19 @@ def plan_axis_scale(theme: Theme, span: Span, ctx: ScaleContext) -> AxisScale:
     for side, rows in ((Side.PRIMARY, theme.timescale.primary), (Side.SECONDARY, theme.timescale.secondary)):
         beside_rows, edge_rows = split_axis_rows(rows)
         beside[side] = plan_rows(beside_rows, span, ctx, mode="axis")
+        # Beside a vertical axis the stacks read outward from the chart: the theme's first row is at the page edge.
+        if theme.timescale.axis.orientation == "vertical":
+            edge_rows = edge_rows[::-1]
         edge[side] = plan_rows(edge_rows, span, ctx, mode="axis")
     return AxisScale(beside, edge)
+
+
+def hidden_days(config: Any) -> Callable[[date], bool] | None:
+    """The days an axis view leaves off its axis: weekends when ``timescale.axis.hide_weekends`` is on, else ``None``."""
+    if not config.theme_v3.timescale.axis.hide_weekends:
+        return None
+    weekend = config.get_weekend_days() or frozenset({5, 6})
+    return lambda day: day.weekday() in weekend
 
 
 def draw_axis_beside(renderer: Any, theme: Theme, scale: AxisScale, frame: Frame) -> None:

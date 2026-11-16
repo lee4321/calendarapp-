@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 import arrow
 
 from config import role_styles
+from config.config import resolve_continuation_icon
 from renderers.details_record import (
     DRAWN_PARTIAL,
     KIND_CLIPPED_END,
@@ -660,6 +661,7 @@ class GanttRenderer(BaseSVGRenderer):
                 usable,
                 min(column.max_lines, max(1, int(row_h // max(font_size, 1.0)))),
                 lambda text: self._measure(text, font, font_size),
+                compress=column.compress,
             )
             if not lines:
                 continue
@@ -945,7 +947,7 @@ class GanttRenderer(BaseSVGRenderer):
             )
         if geometry.clipped_end:
             self._draw_icon_svg(
-                config.theme_v3.continuation.icon_after,
+                resolve_continuation_icon(config.theme_v3.continuation.icon_after, "horizontal", "arrow-right"),
                 geometry.x + geometry.width - bar_h / 2,
                 self._icon_baseline(bar_y + bar_h / 2, bar_h),
                 bar_h,
@@ -1192,7 +1194,7 @@ class GanttRenderer(BaseSVGRenderer):
             style = StyleResult()
             row = by_index.get(dependency.successor_index)
             if engine is not None and row is not None:
-                style = engine.evaluate_target(ARROW_STYLE_TARGET, row.event)
+                style = engine.evaluate_target(ARROW_STYLE_TARGET, row.event, link_type=dependency.link_type)
 
             if dependency.predecessor_index is None:
                 # No far end anywhere: an unnumbered stub, as before.
@@ -1217,9 +1219,20 @@ class GanttRenderer(BaseSVGRenderer):
                 # and this row carries the number in its reference column.
                 continue
 
+            lo, hi = sorted((dependency.predecessor_index, dependency.successor_index))
+            obstacles = [a for index, a in anchors.items() if lo < index < hi]
+            row_h = float(config.theme_v3.gantt.row_height)
             self._draw_arrow(
                 config,
-                route_arrow(predecessor, successor, dependency.link_type),
+                route_arrow(
+                    predecessor,
+                    successor,
+                    dependency.link_type,
+                    obstacles=obstacles,
+                    row_h=row_h,
+                    entry_run=float(config.theme_v3.lines.dependency.marker_end_size) + 2.0,
+                    bar_h=float(config.theme_v3.gantt.bar_height),
+                ),
                 style,
             )
 
@@ -1269,10 +1282,10 @@ class GanttRenderer(BaseSVGRenderer):
         route: ArrowRoute,
         style: StyleResult,
     ) -> None:
-        """Stroke one curved leader, capped with an oriented arrowhead.
+        """Stroke one orthogonal leader, capped with an oriented arrowhead.
 
         The head is an SVG ``<marker>`` rather than drawn segments, so it
-        follows the curve's tangent — the same mechanism PIT uses for its
+        follows the final segment — the same mechanism PIT uses for its
         callout leaders.  A ``style_rule`` may override the stroke and the
         marker kind/size through the usual vocabulary.
         """

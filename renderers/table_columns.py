@@ -89,6 +89,7 @@ class TableColumn:
     align: str = "left"  # left | center | right
     max_lines: int = 1
     truncate: bool = True
+    compress: bool = False  # squeeze overflow horizontally instead of ellipsizing
     render: str = "text"  # text | icon
     icon: str | None = None
     value_format: str | None = None  # str.format spec, e.g. "{:.0%}"
@@ -131,6 +132,7 @@ def resolve_table_columns(entries: Iterable[Any] | None, config: CalendarConfig)
                 align=_ALIGNS.get(str(entry.get("align") or "left").strip().lower(), "left"),
                 max_lines=max(1, int(entry.get("max_lines") or 1)),
                 truncate=bool(entry.get("truncate", True)),
+                compress=bool(entry.get("compress", False)),
                 render="icon" if render == "icon" else "text",
                 icon=str(icon) if icon else None,
                 value_format=entry.get("format"),

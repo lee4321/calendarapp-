@@ -323,7 +323,7 @@ def _render(cfg) -> _CaptureRenderer:
     r.set_week_numbers(layout.week_numbers)
     r._config = cfg
     # Skip the DB icon load.
-    r._load_icon_svg_cache = lambda db: None  # ty: ignore[invalid-assignment]
+    r._load_icon_svg_cache = lambda db: None
     r._render_content(cfg, coords, [], _FakeDB())
     return r
 

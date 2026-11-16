@@ -10,13 +10,26 @@ fonts:
   # [text]
   family: SofiaSansExtraCondensed-Regular
 
+text:
+  week_number:
+    size: 14
+    color: '#888888'
+
+  caption:
+    size: 14
+    color: grey
+
+  label:
+    size: 14
+    color: grey
+
 fiscal:
   year_start_month: 2
   week_start: 0
 
 lines:
   axis: { color: lightgrey, width: 1.75, opacity: 0.9 }
-  dependency: { color: navy, width: 1.0, opacity: 0.85 }
+  dependency: { color: navy, width: 1.0, opacity: 0.85, marker_end: arrow-head, marker_end_size: 6.0 }
 
 today:
   show: true
@@ -32,20 +45,21 @@ boxes:
 # axis's primary side); secondary rows mirror them below.
 timescale:
   heading_align: end
+  axis: { hide_weekends: true }
   primary:
-    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
-    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 12, tick: { length: 6, label_align: start } }
+#    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
+#    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy } }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
-    - { unit: date,           label: Date,           format: D,               height: 10 }
+    - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
   secondary:
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
     - { unit: date,           label: Date,           format: D,               height: 10 }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 12, tick: { length: 6, label_align: start } }
-    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
-    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy } }
+#    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
+#    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
 
 holidays:
   federal: { color: red, opacity: 0.25, icon: flag-duotone }
@@ -60,16 +74,17 @@ style_rules:
   - { name: resource group d, apply_to: [box:event, box:duration], select: { resource_group: d }, style: { fill: grey } }
 
   # Weekly and mini day-box hatching.
-  - { name: hash milestone,    apply_to: box:day, select: { milestone: true },        style: { pattern: diagonal-stripes, pattern_color: gold,        pattern_opacity: 0.15 } }
-  - { name: hash holiday,      apply_to: box:day, select: { federal_holiday: true },  style: { pattern: diagonal-stripes, pattern_color: tomato,      pattern_opacity: 0.12 } }
-  - { name: hash nonworkday,   apply_to: box:day, select: { nonworkday: true },       style: { pattern: diagonal-stripes, pattern_color: silver,      pattern_opacity: 0.08 } }
-  - { name: hash release,      apply_to: box:day, select: { task_name: [Release, Cutover], event_type: event },   style: { pattern: diagonal-stripes, pattern_color: gold,          pattern_opacity: 0.10 } }
-  - { name: hash sprint,       apply_to: box:day, select: { task_name: [Sprint, Freeze], event_type: duration },  style: { pattern: diagonal-stripes, pattern_color: steelblue,     pattern_opacity: 0.08 } }
-  - { name: hash complete,     apply_to: box:day, select: { percent_complete: { min: 100 } },                     style: { pattern: diagonal-stripes, pattern_color: mediumseagreen, pattern_opacity: 0.10 } }
-  - { name: hash urgent,       apply_to: box:day, select: { notes: [urgent, blocker] },                           style: { pattern: diagonal-stripes, pattern_color: orangered,      pattern_opacity: 0.12 } }
-  - { name: hash phase one,    apply_to: box:day, select: { wbs: '1.' },                                          style: { pattern: diagonal-stripes, pattern_color: lightskyblue,   pattern_opacity: 0.08 } }
-  - { name: hash alice,        apply_to: box:day, select: { resource_names: [Alice] },                            style: { pattern: diagonal-stripes, pattern_color: mediumpurple,   pattern_opacity: 0.08 } }
-  - { name: hash dev,          apply_to: box:day, select: { resource_group: [dev] },                              style: { pattern: diagonal-stripes, pattern_color: steelblue,      pattern_opacity: 0.10 } }
+  - { name: start-to-start arrows, apply_to: line:dependency, select: { link_type: SS }, style: { dasharray: '2,2' } }
+  - { name: hash milestone,    apply_to: box:day, select: { milestone: true },        style: { pattern: 4curvysquares, pattern_color: '#0D98BA',        pattern_opacity: 0.3 } }
+  - { name: hash holiday,      apply_to: box:day, select: { federal_holiday: true },  style: { pattern: doubleX, pattern_color: tomato,      pattern_opacity: 0.3 } }
+  - { name: hash nonworkday,   apply_to: box:day, select: { nonworkday: true },       style: { pattern: dingbat36, pattern_color: silver,      pattern_opacity: 0.3 } }
+  - { name: hash release,      apply_to: box:day, select: { task_name: [Release, Cutover], event_type: event },   style: { pattern: cube, pattern_color: gold,          pattern_opacity: 0.20 } }
+  - { name: hash sprint,       apply_to: box:day, select: { task_name: [Sprint, Freeze], event_type: duration },  style: { pattern: diagonal-stripes, pattern_color: steelblue,     pattern_opacity: 0.20 } }
+  - { name: hash complete,     apply_to: box:day, select: { percent_complete: { min: 100 } },                     style: { pattern: diagonal-stripes, pattern_color: mediumseagreen, pattern_opacity: 0.20 } }
+  - { name: hash urgent,       apply_to: box:day, select: { notes: [urgent, blocker] },                           style: { pattern: diagonal-stripes, pattern_color: orangered,      pattern_opacity: 0.20 } }
+  - { name: hash phase one,    apply_to: box:day, select: { wbs: '1.' },                                          style: { pattern: diagonal-stripes, pattern_color: lightskyblue,   pattern_opacity: 0.20 } }
+  - { name: hash alice,        apply_to: box:day, select: { resource_names: [Alice] },                            style: { pattern: diagonal-stripes, pattern_color: mediumpurple,   pattern_opacity: 0.20 } }
+  - { name: hash dev,          apply_to: box:day, select: { resource_group: [dev] },                              style: { pattern: diagonal-stripes, pattern_color: steelblue,      pattern_opacity: 0.20 } }
 
 # ── Durations, continuation and the page ────────────────────────────────────────
 durations:
@@ -83,10 +98,11 @@ candybar:
   month_shading: true
 
 timeline:
+  axis_gap: 15
   events:
     box_width: 115
-    box_height: 16
-    row_gap: 10
+    box_height: 18
+    row_gap: 9
   durations:
     box_height: 14
 
@@ -97,9 +113,9 @@ blockplan:
   unmatched_lane_name: Other
   label_column_ratio: 0.05
   lane_label_align_h: end
-  lane_split_ratio: 0.25
-  duration_bar_height: 14
-  duration_row_gap: 3
+  lane_split_ratio: 0.5
+  duration_bar_height: 18
+  duration_row_gap: 5
 
 gantt:
   header_row_height: 14.0
@@ -110,4 +126,6 @@ gantt:
     - { field: percent_complete, header: '%',       width: 0.04, align: end, format: '{:.0%}' }
     - { field: start_date,       header: Start,     width: 0.08, date_format: dd MM/DD }
     - { field: end_date,         header: Finish,    width: 0.08, date_format: dd MM/DD }
-    - { field: notes,            header: Notes,     width: 0.3, max_lines: 2 }
+    - { field: predecessors,     header: Pred,      width: 0.06, max_lines: 2 }
+    - { field: successors,       header: Succ,      width: 0.06, max_lines: 2 }
+    - { field: notes,            header: Notes,     width: 0.3, max_lines: 2, compress: true }

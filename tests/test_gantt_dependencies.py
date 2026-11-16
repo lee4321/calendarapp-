@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 from test_gantt_marks import render, task
 
@@ -15,7 +17,6 @@ from visualizers.gantt.dependencies import (
     ARROW_STYLE_TARGET,
     DEFAULT_STUB,
     RowAnchor,
-    curved_path,
     resolve_dependencies,
     route_arrow,
     stub_route,
@@ -138,15 +139,28 @@ def test_an_unknown_type_falls_back_to_finish_to_start():
     assert route.tip == (SUCCESSOR.left, SUCCESSOR.y)
 
 
-# ── Routing: the PIT leader construction ──────────────────────────────────
+# ── Routing: orthogonal segments ──────────────────────────────────────────
 
 
-def test_a_route_is_a_stub_then_a_curve_then_a_stub():
-    """Same shape as a PIT callout leader: L … C … L."""
+def assert_orthogonal(points):
+    for (x0, y0), (x1, y1) in itertools.pairwise(points):
+        assert x0 == x1 or y0 == y1, f"diagonal segment {(x0, y0)} -> {(x1, y1)}"
+
+
+@pytest.mark.parametrize("link_type", ["FS", "SS", "FF", "SF"])
+def test_every_segment_is_horizontal_or_vertical(link_type):
+    route = route_arrow(PREDECESSOR, SUCCESSOR, link_type)
+    assert_orthogonal(route.points)
+    assert " C " not in route.path_d
+
+
+def test_a_forward_link_is_out_down_in():
     route = route_arrow(PREDECESSOR, SUCCESSOR, "FS")
-    assert route.path_d.startswith("M ")
-    assert route.path_d.count(" C ") == 1, "exactly one cubic segment"
-    assert route.path_d.count(" L ") == 2, "a stub at each end"
+    assert len(route.points) == 4
+    (_x0, _y0), (xa, ya), (xb, yb), (_x3, _y3) = route.points
+    assert (ya, yb) == (PREDECESSOR.y, SUCCESSOR.y)
+    assert xa == xb, "one vertical channel"
+    assert PREDECESSOR.right + DEFAULT_STUB <= xa <= SUCCESSOR.left - DEFAULT_STUB
 
 
 def test_the_path_starts_and_ends_on_the_anchors():
@@ -157,51 +171,43 @@ def test_the_path_starts_and_ends_on_the_anchors():
     assert route.path_d.endswith(f"L {SUCCESSOR.left:.8f} {SUCCESSOR.y:.8f}")
 
 
-def test_the_stubs_leave_and_arrive_perpendicular_to_the_bars():
-    """A stub on each end is what keeps the curve from cusping."""
-    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS")
-    _start, exit_stub, entry_stub, _end = route.points
-
-    assert exit_stub == (PREDECESSOR.right + DEFAULT_STUB, PREDECESSOR.y)
-    assert entry_stub == (SUCCESSOR.left - DEFAULT_STUB, SUCCESSOR.y)
-
-
-def test_the_curve_control_points_sit_on_the_horizontal_midline():
-    """hCurveBetween's signature: both controls at the midpoint x."""
-    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS")
-    _start, exit_stub, entry_stub, _end = route.points
-    mid_x = (exit_stub[0] + entry_stub[0]) / 2
-
-    curve = route.path_d.split(" C ")[1]
-    numbers = [float(value) for value in curve.split(" L ")[0].split()]
-    assert numbers[0] == pytest.approx(mid_x)
-    assert numbers[1] == pytest.approx(exit_stub[1])
-    assert numbers[2] == pytest.approx(mid_x)
-    assert numbers[3] == pytest.approx(entry_stub[1])
+def test_the_channel_steers_around_a_bar_in_an_intermediate_row():
+    blocker = RowAnchor(left=205.0, right=260.0, y=20.0)
+    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS", obstacles=[blocker], row_h=10.0)
+    assert_orthogonal(route.points)
+    xa = route.points[1][0]
+    assert not (blocker.left <= xa <= blocker.right)
 
 
 def test_a_start_to_start_route_leaves_leftward():
     route = route_arrow(PREDECESSOR, SUCCESSOR, "SS")
-    _start, exit_stub, _entry_stub, _end = route.points
-    assert exit_stub[0] == pytest.approx(PREDECESSOR.left - DEFAULT_STUB)
+    assert route.points[1][0] < PREDECESSOR.left
+    assert_orthogonal(route.points)
 
 
 def test_a_finish_to_finish_route_arrives_from_the_right():
     route = route_arrow(PREDECESSOR, SUCCESSOR, "FF")
-    _start, _exit_stub, entry_stub, end = route.points
-    assert entry_stub[0] == pytest.approx(SUCCESSOR.right + DEFAULT_STUB)
-    assert end == (SUCCESSOR.right, SUCCESSOR.y)
+    assert route.points[-2][0] > SUCCESSOR.right
+    assert route.tip == (SUCCESSOR.right, SUCCESSOR.y)
 
 
-def test_a_backward_link_is_the_same_construction():
-    """The successor starts before the predecessor ends; the curve doubles back."""
+def test_a_backward_link_folds_through_the_row_gap():
+    """The successor starts before the predecessor ends: five segments."""
     earlier = RowAnchor(left=100.0, right=150.0, y=30.0)
-    route = route_arrow(PREDECESSOR, earlier, "FS")
+    route = route_arrow(PREDECESSOR, earlier, "FS", row_h=20.0)
 
-    assert route.path_d.count(" C ") == 1
+    assert_orthogonal(route.points)
+    assert len(route.points) == 6
     assert route.tip == (earlier.left, earlier.y)
-    _start, exit_stub, entry_stub, _end = route.points
-    assert entry_stub[0] < exit_stub[0], "the curve runs back to the left"
+    gap_y = route.points[2][1]
+    assert gap_y == route.points[3][1]
+    assert PREDECESSOR.y < gap_y < earlier.y or gap_y == PREDECESSOR.y + 10.0
+
+
+def test_a_same_row_forward_link_is_a_straight_line():
+    successor = RowAnchor(left=300.0, right=400.0, y=PREDECESSOR.y)
+    route = route_arrow(PREDECESSOR, successor, "FS")
+    assert len(route.points) == 2
 
 
 def test_the_stub_route_is_a_straight_run_into_the_bar():
@@ -210,14 +216,6 @@ def test_the_stub_route_is_a_straight_run_into_the_bar():
     assert route.tip == (SUCCESSOR.left, SUCCESSOR.y)
     assert route.tail[0] < SUCCESSOR.left
     assert " C " not in route.path_d
-
-
-def test_curved_path_is_built_from_the_labella_primitive():
-    """The same helper the PIT leaders use, so the shapes cannot diverge."""
-    from vendor.labella.renderer import hCurveBetween
-
-    path = curved_path((0.0, 0.0), (4.0, 0.0), (16.0, 10.0), (20.0, 10.0))
-    assert hCurveBetween([4.0, 0.0], [16.0, 10.0]) in path
 
 
 # ── Drawing ───────────────────────────────────────────────────────────────
@@ -236,11 +234,11 @@ def linked_tasks() -> list[dict]:
     ]
 
 
-def test_a_link_draws_one_curved_path():
+def test_a_link_draws_one_orthogonal_path():
     renderer = render(linked_tasks())
     arrows = renderer.of_class(renderer.paths, "ec-dependency-arrow")
     assert len(arrows) == 1, "one path, not a route plus a drawn head"
-    assert " C " in arrows[0]["path_d"]
+    assert " C " not in arrows[0]["path_d"]
 
 
 def test_the_head_is_an_oriented_marker_not_drawn_segments():
@@ -296,3 +294,58 @@ def test_a_dashed_arrow_keeps_a_solid_head():
     arrow = renderer.of_class(renderer.paths, "ec-dependency-arrow")[0]
     assert arrow["stroke_dasharray"] == "4 2"
     assert arrow["marker_end"]
+
+
+def test_a_rule_can_select_arrows_by_link_type():
+    rule = {
+        "apply_to": ARROW_STYLE_TARGET,
+        "select": {"link_type": "SS"},
+        "style": {"dasharray": "2,2"},
+    }
+    events = linked_tasks()
+    events[1]["Predecessors"] = "1SS"
+    dashed = render(events, theme_style_rules=[rule])
+    assert renderer_arrow(dashed)["stroke_dasharray"] == "2,2"
+
+    solid = render(linked_tasks(), theme_style_rules=[rule])
+    assert renderer_arrow(solid)["stroke_dasharray"] != "2,2"
+
+
+def renderer_arrow(renderer):
+    return renderer.of_class(renderer.paths, "ec-dependency-arrow")[0]
+
+
+def test_the_final_run_is_straight_and_as_long_as_the_arrowhead():
+    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS", entry_run=8.0)
+    (xa, ya), (xe, ye) = route.points[-2], route.points[-1]
+    assert ya == ye, "the last segment is horizontal"
+    assert xe - xa >= 8.0
+    assert xe == SUCCESSOR.left, "arriving from the left of the bar"
+
+
+def test_a_finish_to_start_link_runs_straight_then_turns_down_just_before_the_successor():
+    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS", entry_run=8.0)
+    assert len(route.points) == 4
+    assert_orthogonal(route.points)
+    (_x0, y0), (x1, y1), (x2, _y2), (x3, y3) = route.points
+    assert y0 == y1 == PREDECESSOR.y, "straight out of the finish edge"
+    assert x1 == x2 == SUCCESSOR.left - 8.0, "turns down as late as possible"
+    assert (x3, y3) == (SUCCESSOR.left, SUCCESSOR.y), "enters from the left"
+
+
+def test_a_backward_finish_to_start_link_keeps_the_dogleg():
+    earlier = RowAnchor(left=100.0, right=150.0, y=30.0)
+    route = route_arrow(PREDECESSOR, earlier, "FS", row_h=20.0, entry_run=8.0)
+    assert len(route.points) == 6
+
+
+def test_a_start_to_start_arrow_begins_on_the_lower_left_corner_of_the_bar():
+    route = route_arrow(PREDECESSOR, SUCCESSOR, "SS", bar_h=8.0, entry_run=8.0)
+    assert route.tail == (PREDECESSOR.left, PREDECESSOR.y + 4.0)
+    assert_orthogonal(route.points)
+    assert route.tip == (SUCCESSOR.left, SUCCESSOR.y)
+
+
+def test_other_link_types_still_begin_at_the_bar_centre():
+    route = route_arrow(PREDECESSOR, SUCCESSOR, "FS", bar_h=8.0, entry_run=8.0)
+    assert route.tail == (PREDECESSOR.right, PREDECESSOR.y)

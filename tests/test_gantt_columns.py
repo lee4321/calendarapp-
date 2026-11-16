@@ -236,3 +236,14 @@ def test_empty_and_degenerate_inputs():
 
 def test_ellipsis_alone_when_nothing_fits():
     assert fit_lines("wide", 1.0, 1, measure) == [ELLIPSIS]
+
+
+def test_compress_keeps_the_overflow_on_the_last_line_instead_of_an_ellipsis():
+    measure = len
+    text = "alpha beta gamma delta epsilon"
+    truncated = fit_lines(text, 11, 2, measure)
+    assert truncated[-1].endswith(ELLIPSIS)
+
+    squeezed = fit_lines(text, 11, 2, measure, compress=True)
+    assert ELLIPSIS not in "".join(squeezed)
+    assert " ".join(squeezed) == text

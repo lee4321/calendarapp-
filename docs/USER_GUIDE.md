@@ -46,7 +46,7 @@ the output file:
 ```
 output/gantt202609141530/
   gantt202609141530.svg        the chart (continuation pages: _p2.svg, _p3.svg, ...)
-  gantt202609141530.md         the details document
+  gantt202609141530.html       the details document (open in a browser)
   gantt202609141530.csv        the events the run included
   icons/                       one SVG per icon or mark the chart drew
 ```
@@ -61,7 +61,7 @@ the CSV and `icons/`) and leaves anything else alone. `text-mini` writes its
 
 ### The details document
 
-`<stem>.md` is a Markdown document describing what the chart shows. It
+`<stem>.html` is a self-contained HTML5 page (open it in any browser; it follows the system light or dark setting) describing what the chart shows. It
 replaced the companion SVG pages -- the gantt details page, the weekly
 overflow page, the mini family's details page and the compactplan key --
 and lists everything they did:
@@ -207,7 +207,7 @@ table by hand.
 | `--country`, `-cc` | `CODE` | `blockplan`, `candybar`, `compactplan`, `excelblockplan`, `exportdata`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | ISO 3166-1 alpha-2 country code(s) for government holidays. Accepts a single code (e.g. US) or a comma-separated list (e.g. US,CA,GB) to include holidays from multiple countries. If omitted, US and CA holidays are loaded by default. |  |
 | `--csv` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Write the event CSV into the run folder (on by default) | default `False` |
 | `--database`, `-db` | `PATH` | `blockplan`, `candybar`, `colors`, `colorsheet`, `compactplan`, `excelblockplan`, `exportdata`, `gantt`, `glyphs`, `icons`, `iconsheet`, `mini`, `mini-icon`, `palettes`, `palettesheet`, `papersizes`, `patterns`, `patternsheet`, `pit`, `text-mini`, `timeline`, `weekly` | Path to SQLite database file (default: calendar.db) | default `calendar.db` |
-| `--details-md` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Write the Markdown details document into the run folder (on by default) | default `False` |
+| `--details-md` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Write the HTML details document into the run folder (on by default) | default `False` |
 | `--direction` |  | `pit`, `timeline` | Axis direction (default: horizontal). Note: --orientation remains the page-orientation flag (portrait/landscape). (`timeline`: Axis direction (default: horizontal). Vertical runs the axis top-to-bottom with labels to the right (primary) / left (secondary). Note: --orientation remains the page-orientation flag (portrait/landscape).) | choices `horizontal, vertical` |
 | `--durations`, `-du` |  | `candybar`, `mini`, `mini-icon`, `text-mini` | Include multi-day durations (excluded by default) | default `False` |
 | `--embed-data` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `timeline`, `weekly` | Embed source event data (CSV) inside SVG metadata | default `False` |
@@ -232,7 +232,7 @@ table by hand.
 | `--mini-rows`, `-mr` | `N` | `mini`, `mini-icon`, `text-mini` | Number of rows of months (0 = auto from date range) |  |
 | `--monthnames`, `-mn` |  | `weekly` | Show month names on calendar | default `False` |
 | `--no-csv` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Do not write the event CSV | default `False` |
-| `--no-details-md` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Do not write the Markdown details document | default `False` |
+| `--no-details-md` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Do not write the HTML details document | default `False` |
 | `--no-icons` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Do not write one SVG per icon the chart drew | default `False` |
 | `--nodurations`, `-nd` |  | `blockplan`, `compactplan`, `excelblockplan`, `exportdata`, `gantt`, `timeline`, `weekly` | Exclude multi-day durations | default `False` |
 | `--noevents`, `-ne` |  | `blockplan`, `candybar`, `compactplan`, `excelblockplan`, `exportdata`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Exclude single-day events | default `False` |
@@ -590,13 +590,13 @@ In timeline, single-day events and multi-day durations are rendered differently 
 - **Duration bars span exactly their dates.** Each edge sits at the x of the day it names, so every bar starting on a given day shares a left edge and every bar ending on one shares a right edge — bars can be read against the axis and against each other. One vertical leader ties the bar back to the axis, drawn from the start date; a second at the end date would cross every bar stacked between the two edges.
 - **When a bar is too narrow for its text** it is *not* widened — its edges are its dates. The grid holds, and the bar answers in two steps. First it **breaks the name across both rows of the middle column**, at the word boundary that balances the two lines, and **drops the notes** that second row would otherwise carry: two legible lines of what the activity is beat one line of it above a description neither has room for. A single-word name stays on one line. Second, whatever text still wants more than its cell is **condensed horizontally at full font size, keeping every word** — and every cell of the bar is condensed by *the same* factor, the one the tightest of them needs, so the name, both dates and the event icon narrow together rather than each being squashed to its own cell's taste. A bar too narrow to give its side columns 3pt — where every cell would be thinner than the ink it carries — draws nothing inside; the rect alone stands. `timeline.durations.box_width`, when a theme sets it, is the width the grid is considered to want: it decides which bars break and condense, and never stretches one.
 - A **vertical** timeline follows the same rules along its own axis: a bar runs from its start date to its end date, carries the one start-date leader, and breaks and condenses its text rather than stretching. Its grid is the same one turned a quarter-turn — the columns run along the axis (start date at the top, name and notes between, end date at the bottom) and the rows across the bar's thickness. Text is rotated to read bottom→top with the bar; the icons stay upright, since an indicator on its side reads as a different glyph, and condense along the axis with the text rather than across it.
-- **Both directions spend their two sides the same way.** `primary` is above a horizontal axis and right of a vertical one; `secondary` is below or left. Event callouts take the side `timeline.label_side` names and the duration bars take the other one, so the default (`label_side: primary`) reads callouts above, bars below. `timeline.duration_side` overrides that — `primary` / `secondary` / `both` pin the bars wherever you want them, including back onto the callouts' side. With `label_side: both` the bars split across both sides too. The tick dates and fiscal rows go opposite the bars (the secondary side when bars take both), and holiday marks go opposite the tick dates.
+- **Both directions spend their two sides the same way.** `primary` is above a horizontal axis and right of a vertical one; `secondary` is below or left. Event callouts take the side `timeline.label_side` names and the duration bars take the other one, so the default (`label_side: primary`) reads callouts above, bars below. `timeline.duration_side` overrides that — `primary` / `secondary` / `both` pin the bars wherever you want them, including back onto the callouts' side. With `label_side: both` the bars split across both sides too. The tick dates and fiscal rows go opposite the bars (the secondary side when bars take both).
 - Event callout boxes are lane-positioned and horizontally offset to reduce collisions. Their connector lines are routed to avoid other boxes when possible.
 - **Axis ticks and their dates** come from the `timescale` rows that carry a `tick:` facet, in both directions: a row on the primary side draws its ticks and labels on the axis's primary side (above a horizontal axis, right of a vertical one), a secondary row on the other side. A tick's mark is `lines.tick` (overridden by the facet's `width`, `color`, `opacity`), its label the `text.event_date` role aligned by `tick.label_align`, set `tick.label_gap` from the mark; `tick.max_label_count` drops the labels of a row that would carry too many. Without a `tick` row no ticks are drawn. Under `--shrink` the viewBox is widened to keep a vertical axis's labels.
 - **Timebands, the today marker and holiday marks are drawn in both directions**, each turned through the same quarter-turn:
-  - *Rows without a `tick:` facet* (fiscal quarters, months, dates ...) become bands at the page edges — rows above and below a horizontal chart, columns left and right of a vertical one — in the order the theme lists them, with their labels rotated on a vertical chart. The axis is placed in what is left over.
+  - *Rows without a `tick:` facet* (fiscal quarters, months, dates ...) become bands at the page edges — rows above and below a horizontal chart, columns left (secondary) and right (primary) of a vertical one — in the order the theme lists them, with their labels rotated on a vertical chart. The axis is placed in what is left over.
   - *The today marker* crosses the axis at today's date (`today.show`, `today.date`, `lines.today`). `today.direction` names a side of the axis (`primary`, `secondary` or `both`) and `today.length` how far it reaches (`0` = all the room there is); the label (`today.label`, `text.today_label`) rides off the line's end, kept clear of the band rows.
-  - *Holiday marks* come from a `unit: holiday` row: each flag sits beside the axis with its date written past it (`holidays.show_icons`, `icon_size`, `show_dates`, `date_format`), on the side the row belongs to; on a vertical axis dates that would collide step further out instead of down.
+  - *Holiday rows* come from a `unit: holiday` row: a band of cells in the stack, in theme order, with each holiday's flag in its day's cell.
 - With `--noevents` the axis moves to the edge of the area the bars leave free — the top of a horizontal chart when the bars are below, the bottom when they are above, the middle when they take both sides — kept far enough in for its own tick dates to be printed.
 - The timeline does not shade the current day. Instead, it has a dedicated today marker: a vertical line and label rendered only when the resolved today date falls inside the displayed date range.
 
@@ -1087,7 +1087,7 @@ Every line the program draws — the axis, a tick, a callout leader, a dependenc
 
 ### Timescale: one stack for every view
 
-The timescale is the theme's single declaration of timebands. `timescale.primary` and `timescale.secondary` are lists of **rows**; a row divides the distance into day segments and groups them. Table views (blockplan, compactplan, gantt, Excel) draw the primary rows above the content and the secondary rows below; the axis views (timeline, pit) draw them on the two sides of the axis (above and below a horizontal axis, right and left of a vertical one); candybar draws its month row down the right of each strip (the first `month` row of `primary`); weekly, mini and text-mini take their fiscal period labels from the first `fiscal_period` row.
+The timescale is the theme's single declaration of timebands. `timescale.primary` and `timescale.secondary` are lists of **rows**; a row divides the distance into day segments and groups them. Table views (blockplan, compactplan, gantt, Excel) draw the primary rows above the content and the secondary rows below; the axis views (timeline, pit) draw them on the two sides of the axis (bands above and below a horizontal axis, and right and left of a vertical one; on a vertical axis the theme's first row is the one at the page edge); candybar draws its month row down the right of each strip (the first `month` row of `primary`); weekly, mini and text-mini take their fiscal period labels from the first `fiscal_period` row.
 
 ```yaml
 timescale:
@@ -1109,7 +1109,7 @@ A row's `unit` is one of `date`, `dow`, `week`, `month`, `quarter`, `year`, `fis
 | `fill`, `fill_palette`, `fill_opacity`, `border`, `text` | The cell's look; unset values come from `boxes.band` and `text.band_label` |
 | `tick` | Draw it on an axis as a tick and a label (timeline, pit); table views ignore it |
 | `vline` | A line down the content area at every segment boundary |
-| `vfill` | A fill down the content area under every segment |
+| `vfill` | A fill down the content area under every segment (`fill`, `fill_palette`, `fill_opacity`); `holidays: true` also shades weekend and holiday days in their `holidays` colour. The timeline draws it between its two band stacks |
 | `holidays` | For `unit: holiday` rows: `nonworkdays_only` (default true) |
 | `end_format` | For `unit: fiscal_period` rows in weekly / mini: a second label on the period's last day |
 | unit options | `week_start`, `fiscal_year_start_month`, `interval_days`, `prefix`, `start_index`, `max_index`, `anchor_date`, `reference_date`, `skip_weekends`, `skip_nonworkdays`, `label_values`, `icon_rules` |
@@ -1201,7 +1201,7 @@ Every run writes a details document, the icon files it uses and an event CSV bes
 
 | Key | Meaning |
 |---|---|
-| `details.markdown` | `enable`; `title_text`; `sections` (a list of `events`, `colors`, `symbols`, `exceptions`, `holidays`) and each section's heading text; `empty_exceptions_text`, `empty_cell_text`; `icon_mode` (`file`, `inline`, `none`); `color_mode` (`swatch`, `name`, `hex`); `group_by`; `sort`; `columns`, `exception_columns`, `holiday_columns` (lists of `{field, header, align, format, date_format, max_lines, indent}`; an unknown `field` is a load error) |
+| `details.markdown` | (the key keeps its name; it configures the HTML document) `enable`; `title_text`; `sections` (a list of `events`, `colors`, `symbols`, `exceptions`, `holidays`) and each section's heading text; `empty_exceptions_text`, `empty_cell_text`; `icon_mode` (`file`, `inline`, `none`); `color_mode` (`swatch`, `name`, `hex`); `group_by`; `sort`; `columns`, `exception_columns`, `holiday_columns` (lists of `{field, header, align, format, date_format, max_lines, indent}`; an unknown `field` is a load error) |
 | `details.icons` | `enable`; `size` of every exported icon file |
 | `details.csv` | `enable`; `columns` (`exportdata` or a column list); `render_columns` |
 
@@ -1334,7 +1334,7 @@ All other PIT styling is theme-only. PIT reads the shared declarations like ever
 
 | Theme key | Default | Description |
 |---|---|---|
-| `timescale.primary` / `secondary` | | Rows with a `tick:` facet draw ticks and labels on the matching side of the axis; other rows are bands at the page edges; a `holiday` row draws flag marks with their dates |
+| `timescale.primary` / `secondary` | | Rows with a `tick:` facet draw ticks and labels on the matching side of the axis; other rows are bands at the page edges; a `holiday` row is a band of cells with the flags, in theme order |
 | `timescale.axis` | | `show`, `orientation`, `padding`, `marker_size` (the built-in dot) |
 | `lines.axis`, `lines.leader`, `lines.leader_primary` / `lines.leader_secondary`, `lines.today` | | Axis, leaders (with a colour per side) and the today line, including markers, dashes and stubs |
 | `today` | | `show`, `date`, `label`, `label_position` |

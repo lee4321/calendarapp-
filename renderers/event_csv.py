@@ -24,7 +24,7 @@ from renderers.table_columns import TableColumn, cell_icon_visible, cell_value, 
 if TYPE_CHECKING:
     from config.config import CalendarConfig
     from renderers.details_record import DetailsRecord
-    from renderers.markdown_details import RowView
+    from renderers.html_details import RowView
 
 #: The export column set that re-imports as-is.
 EXPORTDATA = "exportdata"
@@ -44,7 +44,7 @@ RENDER_COLUMNS: tuple[str, ...] = (
 
 
 def _icon_names(value: Any) -> str:
-    from renderers.markdown_details import _as_uses
+    from renderers.html_details import _as_uses
 
     return ";".join(use.label for use in _as_uses(value, "icon"))
 
@@ -73,7 +73,7 @@ def csv_cell(column: TableColumn, view: RowView) -> str:
 
 def build_event_csv(record: DetailsRecord, config: CalendarConfig) -> str:
     """The event CSV for one run."""
-    from renderers.markdown_details import ordered_event_views
+    from renderers.html_details import ordered_event_views
 
     views = ordered_event_views(record, config)
     spec = config.theme_v3.details.csv.columns
