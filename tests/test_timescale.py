@@ -340,6 +340,13 @@ class TestDraw:
         assert (x, y, w, h) == (40, 0, 12, 310)
         assert "rotate(-90" in rec.texts[0][4]["transform"]
 
+    def test_flipped_vertical_cells_turn_labels_a_further_180_degrees(self):
+        span = Span(Q1, 0, 900)
+        p = plan([TimescaleRow(unit="month", format="MMM", height=12)], span)
+        rec = Recorder()
+        ts.draw_cells(rec, p, Frame(span, Orientation.VERTICAL), cross0=40, flip=True)
+        assert "rotate(90 46 " in rec.texts[0][4]["transform"]  # about the cell centre
+
     def test_headings_go_in_the_label_column(self):
         p = plan(
             [TimescaleRow(unit="month", label="Month", height=12), TimescaleRow(unit="date", label="Date", height=8)]

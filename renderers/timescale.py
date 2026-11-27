@@ -514,8 +514,13 @@ def _ticks(tick: RowTick, cells: list[Cell], span: Span) -> tuple[Tick, ...]:
 # ─── Drawing ─────────────────────────────────────────────────────────────────
 
 
-def draw_cells(renderer: Any, plan: Plan, frame: Frame, cross0: float, sign: float = 1.0) -> None:
-    """Draw every cell row of *plan*, stacked from *cross0* in the *sign* direction across the span."""
+def draw_cells(
+    renderer: Any, plan: Plan, frame: Frame, cross0: float, sign: float = 1.0, *, flip: bool = False
+) -> None:
+    """Draw every cell row of *plan*, stacked from *cross0* in the *sign* direction across the span.
+
+    *flip* turns each cell's text by 180 degrees about the cell's centre; icons stay upright.
+    """
     for rp in plan.rows:
         if rp.kind != "cells":
             continue
@@ -552,6 +557,7 @@ def draw_cells(renderer: Any, plan: Plan, frame: Frame, cross0: float, sign: flo
                     (cell.a + cell.b) / 2,
                     lo + rp.height / 2,
                     max_width=_label_room(frame, rp.text, cell.b - cell.a, rp.height),
+                    flip=flip,
                 )
 
 
@@ -688,12 +694,15 @@ def _draw_label(
     *,
     css_class: str = "ec-label",
     max_width: float | None = None,
+    flip: bool = False,
 ) -> None:
     from config.config import get_font_path
     from renderers.text_utils import text_center_baseline
 
     x, y = frame.xy(along, across_center)
     rotation = text.rotation if text.rotation is not None else (-90.0 if frame.vertical else 0.0)
+    if flip:
+        rotation = (rotation + 180.0) % 360.0
     baseline = text_center_baseline(y, get_font_path(text.font), text.size)
     transform = f"rotate({rotation:g} {x:g} {y:g})" if rotation else None
     renderer._draw_text(
@@ -881,12 +890,13 @@ def draw_axis_edges(renderer: Any, scale: AxisScale, frame: Frame, area_lo: floa
     """Draw the edge bands within the content area ``[area_lo, area_hi]`` across the axis.
 
     Each stack reads in increasing coordinate order (top to bottom, left to
-    right), starting at its own end of the area.
+    right), starting at its own end of the area.  Beside a vertical axis the
+    right-hand stack has its text turned by 180 degrees.
     """
     low_side = Side.SECONDARY if frame.vertical else Side.PRIMARY
     high_side = Side.PRIMARY if frame.vertical else Side.SECONDARY
     draw_cells(renderer, scale.edge[low_side], frame, area_lo)
-    draw_cells(renderer, scale.edge[high_side], frame, area_hi - scale.edge_high(frame))
+    draw_cells(renderer, scale.edge[high_side], frame, area_hi - scale.edge_high(frame), flip=frame.vertical)
 
 
 # ─── Period labels for grid views ────────────────────────────────────────────
