@@ -15,6 +15,9 @@ again once per candidate option in ``PROBES``; a class that appears only with an
 option is reported as "enabled by" that option.  The page shows every view with
 all additive options on, so every element can be highlighted.
 
+Event notes are drawn only at two rows, so the views in ``NOTES_VIEWS`` are
+rendered with a temporary copy of the theme that sets their ``bar_rows`` to 2.
+
 Usage::
 
     uv run python tools/generate_style_element_guide.py
@@ -30,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -52,6 +56,9 @@ VIEWS: list[tuple[str, str]] = [
     ("blockplan", "Block plan"),
     ("gantt", "Gantt"),
 ]
+# Views whose ``bar_rows`` decides whether single-day events show their notes.
+NOTES_VIEWS = ("weekly", "timeline", "pit", "blockplan")
+
 # Candidate options that can add elements to a view.  Each probe is applied to
 # a view only when that view's --help lists every flag in it.  ``rich`` probes
 # are combined into the page's all-options render; ``--milestones`` filters
@@ -141,8 +148,24 @@ def emitted_classes(svg: str) -> Counter:
     return counts
 
 
+def theme_path(theme: str) -> Path:
+    """The file behind *theme*, a built-in theme's name or a path."""
+    built_in = ROOT / "config" / "themes" / f"{theme}.yaml"
+    return built_in if built_in.is_file() else Path(theme).resolve()
+
+
+def two_row_theme(theme: str, folder: Path) -> str:
+    """Write a copy of *theme* into *folder* with two rows for ``NOTES_VIEWS``; return its path."""
+    data = yaml.safe_load(theme_path(theme).read_text()) or {}
+    for view in NOTES_VIEWS:
+        data[view] = {**(data.get(view) or {}), "bar_rows": 2}
+    copy = folder / theme_path(theme).name
+    copy.write_text(yaml.safe_dump(data, sort_keys=False))
+    return str(copy)
+
+
 def theme_rebindings(theme: str) -> dict[str, str]:
-    path = ROOT / "config" / "themes" / f"{theme}.yaml"
+    path = theme_path(theme)
     if not path.is_file():
         return {}
     data = yaml.safe_load(path.read_text()) or {}
@@ -194,9 +217,14 @@ def build_data(start: str, end: str, theme: str) -> dict:
     catalog = load_catalog()
     rebound = theme_rebindings(theme)
     views = []
+    probed = {}
+    with tempfile.TemporaryDirectory() as folder:
+        notes_theme = two_row_theme(theme, Path(folder))
+        for view, _title in VIEWS:
+            print(f"probing {view} ...", file=sys.stderr)
+            probed[view] = probe_view(view, start, end, notes_theme if view in NOTES_VIEWS else theme)
     for view, title in VIEWS:
-        print(f"probing {view} ...", file=sys.stderr)
-        svg, added, accepted = probe_view(view, start, end, theme)
+        svg, added, accepted = probed[view]
         plain_seen = set()
         rows = []
         for cls, n in sorted(emitted_classes(svg).items()):
@@ -339,6 +367,7 @@ __MATRIX__
 __OPTIONS__
 
 <h2>See it in each view</h2>
+<p>Event notes are drawn only at two rows. The weekly calendar, timeline, points-in-time and block plan samples therefore set <code>bar_rows: 2</code> for their view, whatever the theme says, so duration bars in them also take two rows where they fit.</p>
 <p class="hint">Every view is shown with all additive options on. Pick a view, then click (or hover) an element in the list to highlight every place it is drawn. Colour of the left bar: <b style="color:var(--text)">text</b>, <b style="color:var(--box)">box</b>, <b style="color:var(--line-k)">line</b>, <b style="color:var(--icon)">icon</b>.</p>
 <div class="tabs" role="tablist" id="tabs"></div>
 <div class="cols"><div class="pane" id="pane"></div><div class="leg" id="leg"></div></div>
