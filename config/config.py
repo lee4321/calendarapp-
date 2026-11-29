@@ -201,7 +201,6 @@ class CalendarConfig:
     # Run details (theme `details:` section): the details document, icon
     # files and event CSV every visualization run writes into its folder.
     # Table columns use the gantt.columns schema (renderers/table_columns).
-    include_notes: bool = False
     include_week_numbers: bool = False
     include_day_names: bool = True
     include_header: bool = True

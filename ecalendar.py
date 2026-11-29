@@ -9,7 +9,7 @@ Creates highly customizable calendars with events from a SQLite database.
 
 from __future__ import annotations
 
-__version__ = "26.10.01.1"
+__version__ = "26.11.29.0"
 
 import logging
 import sys
@@ -133,7 +133,7 @@ def _warn_unsupported_page_chrome(args, visualizer, view_type: str) -> None:
     """Warn about page-chrome flags the visualizer does not support."""
     # Warn about SVG layout options not applicable to text-only output.
     # Options with per-view effects (--monthnames,
-    # --shrink, --weekend-days, --includenotes, --nodurations) are gated
+    # --shrink, --weekend-days, --nodurations) are gated
     # at the parser level instead — a view that never reads them does not
     # accept them (docs/cli_theme_overrides.html, Appendix A).
     _svg_layout_checks = [

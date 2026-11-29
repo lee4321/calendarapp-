@@ -136,6 +136,11 @@ def bar_rows(config: CalendarConfig, view: str) -> int:
     return int(own if own is not None else config.theme_v3.durations.bar_rows)
 
 
+def shows_event_notes(config: CalendarConfig, view: str) -> bool:
+    """Whether *view* shows notes with its single-day events: it does with two rows."""
+    return bar_rows(config, view) == 2
+
+
 def zone_widths(config: CalendarConfig) -> ZoneWidths:
     return ZoneWidths(**dataclasses.asdict(config.theme_v3.durations.zone_widths))
 

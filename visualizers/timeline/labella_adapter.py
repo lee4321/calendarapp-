@@ -18,6 +18,7 @@ import arrow
 
 from config.config import CalendarConfig
 from config.role_styles import role_text
+from renderers.duration_bar import shows_event_notes
 from renderers.glyph_cache import get_font_metrics
 from renderers.text_utils import string_width
 from shared.data_models import Event
@@ -86,7 +87,7 @@ def _measured_text_width(event: Event, config: CalendarConfig) -> float:
         else len(event.task_name or "") * name_size * 0.5
     )
     notes_w = 0.0
-    if event.notes:
+    if event.notes and shows_event_notes(config, "timeline"):
         notes_w = (
             string_width(event.notes, notes_font_path, notes_size)
             if notes_font_path

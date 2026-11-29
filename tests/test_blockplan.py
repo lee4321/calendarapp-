@@ -432,7 +432,7 @@ def test_blockplan_weekends_zero_shows_only_weekdays_in_date_band(tmp_path):
     assert "20260203" in renderer.text_values
 
 
-def test_blockplan_duration_notes_rendered_when_include_notes_enabled(tmp_path):
+def test_blockplan_two_row_bars_show_their_notes(tmp_path):
     output = tmp_path / "blockplan_duration_notes.svg"
     config = _base_config(output)
     update_theme(config, blockplan={"bar_rows": 2})
@@ -491,7 +491,7 @@ def test_blockplan_event_icon_is_rendered_when_present(tmp_path):
 def test_blockplan_event_icon_aligns_with_name_when_notes_included(tmp_path):
     output = tmp_path / "blockplan_event_icon_notes.svg"
     config = _base_config(output)
-    config.include_notes = True
+    update_theme(config, blockplan={"bar_rows": 2})
     config.userstart = "20260210"
     config.userend = "20260212"
     config.adjustedstart = "20260210"
@@ -676,7 +676,7 @@ def test_blockplan_timeband_per_band_style_and_palette(tmp_path):
 def test_blockplan_event_notes_and_y_adjustment_for_collisions(tmp_path):
     output = tmp_path / "blockplan_event_notes.svg"
     config = _base_config(output)
-    config.include_notes = True
+    update_theme(config, blockplan={"bar_rows": 2})
     config.userstart = "20260210"
     config.userend = "20260212"
     config.adjustedstart = "20260210"
@@ -1519,11 +1519,10 @@ def test_blockplan_every_heading_follows_the_timescale_alignment(tmp_path, align
     assert holidays["x"] == pytest.approx(month["x"])
 
 
-def _lane_of_bars(tmp_path, count=3, *, height=1224.0, row_gap=None, bar_rows=1, include_notes=False):
+def _lane_of_bars(tmp_path, count=3, *, height=1224.0, row_gap=None, bar_rows=1):
     """Render *count* overlapping durations (a row each) in one lane; returns the renderer, config and bars."""
     config = _base_config(tmp_path / "blockplan_rows.svg")
     config.pageY = height
-    config.include_notes = include_notes
     set_fields(config, blockplan_swimlanes=[{"name": "Engineering", "match": {"resource_groups": ["dev"]}}])
     set_fields(config, blockplan_lane_split_ratio=0.0)
     set_fields(config, blockplan_duration_row_gap=row_gap)
@@ -1563,11 +1562,6 @@ def test_blockplan_bar_height_comes_from_its_text_and_row_count(tmp_path, rows):
     renderer, config, bars = _lane_of_bars(tmp_path, bar_rows=rows)
     assert [b["h"] for b in bars] == pytest.approx([_bar_heights(config, rows)] * 3)
     assert ("Note 0" in renderer.text_values) == (rows == 2)
-
-
-def test_blockplan_notes_follow_bar_rows_not_include_notes(tmp_path):
-    renderer, _config, _bars = _lane_of_bars(tmp_path, bar_rows=1, include_notes=True)
-    assert "Note 0" not in renderer.text_values
 
 
 def test_blockplan_row_gap_keeps_at_least_that_space_between_bars(tmp_path):

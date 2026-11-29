@@ -239,7 +239,6 @@ def _add_content_filter_args(
     *,
     durations: Literal["optout", "optin", "none"] = "optout",
     empty_help: str | None = "Create blank calendar (no events)",
-    includenotes: bool = False,
 ) -> None:
     """
     Register the "Content Filtering" group on one subcommand parser.
@@ -258,7 +257,6 @@ def _add_content_filter_args(
                       family, whose day cells a duration would bury); "none"
                       registers neither (PIT always drops durations).
         empty_help:   Help text for --empty, or None to leave the flag out.
-        includenotes: Register --includenotes (views that draw a notes line).
     """
     group = parser.add_argument_group("Content Filtering")
     if empty_help is not None:
@@ -294,13 +292,6 @@ def _add_content_filter_args(
         action="store_true",
         help="Show only milestones",
     )
-    if includenotes:
-        group.add_argument(
-            "--includenotes",
-            "-notes",
-            action="store_true",
-            help="Show notes with event names",
-        )
     group.add_argument(
         "--WBS",
         type=str,
@@ -937,7 +928,6 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
     # reads is not registered on that view's parser at all
     # (docs/cli_theme_overrides.html, Appendix A):
     #   --weekend-days  views that classify days via config.get_weekend_days()
-    #   --includenotes  views that render a notes line with event names
     # Mini calendars are day-per-cell grids: a multi-day duration paints a run
     # of cells and buries the single-day marks under it, so the mini family
     # shows single-day events and milestones only unless --durations is given.
@@ -946,7 +936,6 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
     # same durations="optin" below.)
     _durations_optin_views = (mini, mini_icon, candybar)
     _weekend_days_views = (weekly, timeline, blockplan, gantt, compactplan)
-    _includenotes_views = (weekly, timeline, pit, blockplan, gantt, compactplan)
 
     # Output options (SVG views: all options; text-mini: outputfile + theme)
     for view_parser in _svg_views:
@@ -1092,15 +1081,11 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
             durations = "optin"
         elif view_parser is pit:
             durations = "none"  # PIT drops multi-day durations unconditionally
-        _add_content_filter_args(
-            view_parser,
-            durations=durations,
-            includenotes=view_parser in _includenotes_views,
-        )
+        _add_content_filter_args(view_parser, durations=durations)
 
     # text-mini: weekends + content filtering only (no SVG layout,
     # header/footer, watermark; its renderer also never
-    # reads weekend_days or include_notes)
+    # reads weekend_days)
     _tm_layout = text_mini.add_argument_group("Layout Options")
     _tm_layout.add_argument(
         "--weekends",

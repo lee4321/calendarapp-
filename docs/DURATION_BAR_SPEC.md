@@ -1,8 +1,8 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phases 1–6 are built: weekly, blockplan, timeline and
-compactplan draw the standard bar. Gantt was dropped from scope (section 1).
-Phase 8 remains.
+Status: **approved and built**. Weekly, blockplan, timeline and compactplan
+draw the standard bar; gantt was dropped from scope (section 1). Phase 8 removed
+`--includenotes`.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -249,10 +249,18 @@ its text sizes and row count. A theme that still sets it is rejected.
 
 ## 8. Notes on single-day events
 
-`--includenotes` is removed. The view's `bar_rows` decides whether single-day
-events show notes: 2 shows them and 1 does not. Single-day events do not use
-zones or compression. PIT follows the same rule for its event notes, using the
-base value or `pit.bar_rows`.
+`--includenotes` is gone. The view's `bar_rows` decides whether single-day events
+show notes: 2 shows them and 1 does not. Single-day events do not use zones or
+compression.
+
+- **Weekly:** an event with notes takes two day box rows. Without two free rows
+  together it overflows; it does not fall back to one row as a duration bar does.
+- **Blockplan:** notes are drawn under the event's name.
+- **Timeline:** callouts show notes and are sized for them. Before phase 8 they
+  showed notes whether or not the flag was given, so at the default of one row
+  they now show none.
+- **PIT:** follows the same rule, using `pit.bar_rows` or the shared value.
+- **Gantt:** no change; notes are a column of its table.
 
 ## 9. Number icons
 
@@ -298,7 +306,7 @@ step and vertical bars to `output/durationbar_sheet/sheet.svg`.
   drawn and are reported as having no height left.
 - `duration_row_gap` is the least space between stacked bars.
 - Row packing reserves the room an icon takes when it reaches past a short bar.
-- Bar rows come from `bar_rows`; `--includenotes` affects only single-day events.
+- Bar rows come from `bar_rows`, which also decides notes on single-day events.
 
 ## Timeline
 
@@ -310,7 +318,7 @@ step and vertical bars to `output/durationbar_sheet/sheet.svg`.
   the page, and one row otherwise. A lane that still does not fit is not drawn:
   its connector ends in the missing icon, as before.
 - Lane packing reserves the room an icon takes when it reaches past a short bar.
-- Bar rows come from `bar_rows`; `--includenotes` affects only callouts.
+- Bar rows come from `bar_rows`, which also decides notes in callouts.
 
 ## Compactplan
 
@@ -368,10 +376,6 @@ reference corpus (`tools/refcorpus.sh render`). Afterwards, run
 Details reporting (section 10) is built with each view, using shared exception
 types added in phase 2. Phase 8 also adds a test that every filtered event is
 listed in the details document.
-
-`--includenotes` stays until phase 8. In phases 3–7, a converted
-view takes its bar rows from `bar_rows` only, and the flag affects only
-single-day events there.
 
 ### Risks
 

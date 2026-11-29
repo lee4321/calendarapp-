@@ -405,6 +405,7 @@ def test_timeline_callout_uses_configured_event_name_and_notes_font_sizes(tmp_pa
     config = _base_config(tmp_path / "timeline_callout_sizes.svg")
     set_fields(config, timeline_name_text_font_size=15.0)
     set_fields(config, timeline_notes_text_font_size=11.0)
+    update_theme(config, timeline={"bar_rows": 2})
     renderer = _CaptureTimelineRenderer()
 
     event = Event(task_name="Launch", start="20260110", end="20260110", notes="Go live")
@@ -1338,7 +1339,6 @@ def test_lanes_stack_by_bar_height_and_the_lane_gap(tmp_path):
 def test_bar_thickness_comes_from_its_text_and_the_theme_rows(tmp_path, rows):
     config = _base_config(tmp_path / "rows.svg")
     update_theme(config, timeline={"bar_rows": rows})
-    config.include_notes = rows == 1  # the flag no longer decides a bar's rows
     event = Event(task_name="Build", start="20260210", end="20260501", notes="Execution window")
     config, renderer, bars = _aligned_bars(tmp_path, "rows.svg", [event], config=config)
     renderer._draw_duration(config, bars[0], _haxis(300.0))
@@ -1503,14 +1503,37 @@ def _callout(**overrides):
     return TimelineCallout(**kwargs)
 
 
-def _drawn_callout(tmp_path, name, **overrides):
+def _drawn_callout(tmp_path, name, rows=2, **overrides):
     config = _base_config(tmp_path / name)
+    update_theme(config, timeline={"bar_rows": rows})
     renderer = _CaptureOverflowRenderer()
     renderer._page_width, renderer._page_height = config.pageX, config.pageY
     # An icon only draws when it resolves, and no DB is loaded here.
     renderer._icon_svg_map = {"rocket": '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'}
     renderer._draw_callout(config, _callout(**overrides), axis_y=300.0)
     return config, renderer
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_callouts_show_notes_with_two_rows(tmp_path, rows):
+    _config, renderer = _drawn_callout(tmp_path, "callout_rows.svg", rows=rows)
+
+    assert bool([c for c in renderer.text_calls if c.get("css_class") == "ec-event-notes"]) == (rows == 2)
+    assert [c for c in renderer.text_calls if c.get("css_class") == "ec-event-name"]
+
+
+def test_callout_boxes_are_sized_without_notes_they_will_not_show(tmp_path):
+    from visualizers.timeline.packing import resolve_box_size
+
+    config = _base_config(tmp_path / "box_size.svg")
+    set_fields(config, timeline_event_box_width=None)
+    events = [Event(task_name="Go", start="20260110", end="20260110", notes="A very much longer note than the name")]
+    widths = []
+    for rows in (1, 2):
+        update_theme(config, timeline={"bar_rows": rows})
+        widths.append(resolve_box_size(events, config)[0])
+
+    assert widths[0] < widths[1]
 
 
 def _by_class(renderer, css_class):

@@ -1080,7 +1080,6 @@ def test_a_bar_inside_the_range_gets_no_arrow(tmp_path):
 def test_bar_height_comes_from_its_text_and_the_theme_rows(tmp_path, rows):
     event = _dur("Build", "20260309", "20260417") | {"Notes": "Execution window"}
     config = _base_config(tmp_path / "compact.svg")
-    config.include_notes = rows == 1  # the flag no longer decides a bar's rows
     update_theme(config, compact_plan={"bar_rows": rows})
     renderer = _BarTextRenderer()
     renderer.render(config, CompactPlanLayout().calculate(config), [event], _IconDB())

@@ -4,8 +4,8 @@ The standard duration bar on the weekly calendar, and notes on its events.
 How a bar fits its contents is tests/test_duration_bar.py's business.  These
 cover what the weekly view decides: which day box rows a bar takes, how an
 activity splits into one piece per week, which pieces carry continuation
-arrows, and what the run details are told.  Single-day event notes still
-follow ``--includenotes``.
+arrows, and what the run details are told.  The same rows decide whether
+single-day events show their notes.
 """
 
 from collections import defaultdict
@@ -63,11 +63,10 @@ class _CaptureDurationRenderer(WeeklyCalendarRenderer):
         ]
 
 
-def _config(*, rows: int = 1, include_notes: bool = False, **theme):
+def _config(*, rows: int = 1, **theme):
     config = create_calendar_config()
     config.pageX, config.pageY = 792.0, 1224.0
     config = setfontsizes(config)
-    config.include_notes = include_notes
     config.maxrows = 10
     theme.setdefault("durations", {}).setdefault("dates", {"show_start": True, "show_end": True})
     theme.setdefault("boxes", {"duration": {"fill": BAR_FILL}})
@@ -130,9 +129,8 @@ def _place(config, event, calendar=None, occupied=(), slots=10, record=False):
 
 
 @pytest.mark.parametrize("rows", [1, 2])
-@pytest.mark.parametrize("include_notes", [False, True])
-def test_the_theme_rows_decide_the_bar_and_include_notes_does_not(rows, include_notes):
-    config = _config(rows=rows, include_notes=include_notes)
+def test_the_theme_rows_decide_the_bar(rows):
+    config = _config(rows=rows)
     renderer, coords, overflow = _place(config, _event())
 
     assert not overflow
@@ -327,21 +325,22 @@ def test_duration_with_notes_uses_duration_specific_fonts_and_colors():
 # ── Single-day events ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("include_notes", [False, True])
-def test_event_notes_still_follow_include_notes(include_notes):
-    """Single-day notes use their own text style and the flag, whatever the bar rows say."""
-    config = _config(rows=1 if include_notes else 2, include_notes=include_notes)
+@pytest.mark.parametrize("rows", [1, 2])
+def test_event_notes_show_with_two_rows(rows):
+    """Single-day notes use their own text style, and two rows to be shown."""
+    config = _config(rows=rows)
     _style_text(config, name=("RobotoCondensed-Regular", "darkslategrey"), notes=("JuliaMono-RegularItalic", "red"))
     day = "20260303"
     event = _event("Build API", day, day, notes="Owner: platform team")
     renderer = _CaptureDurationRenderer()
 
-    _rows, had_overflow = renderer._place_event_and_notes(config, _rowcoords(config, [day]), event, day)
+    placed, had_overflow = renderer._place_event_and_notes(config, _rowcoords(config, [day]), event, day)
 
     assert not had_overflow
+    assert _used(placed, day) == set(range(rows))
     (name,) = renderer.texts("Build API")
     assert (name["font_name"], name["fill"]) == ("RobotoCondensed-Regular", "darkslategrey")
     notes = renderer.texts("Owner: platform team")
-    assert bool(notes) == include_notes
+    assert bool(notes) == (rows == 2)
     if notes:
         assert (notes[0]["font_name"], notes[0]["fill"]) == ("JuliaMono-RegularItalic", "red")

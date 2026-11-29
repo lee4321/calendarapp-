@@ -24,7 +24,6 @@ _FILTER_FLAGS = frozenset(
         "--durations",
         "--nodurations",
         "--milestones",
-        "--includenotes",
         "--WBS",
         "--status",
         "--country",
@@ -32,7 +31,7 @@ _FILTER_FLAGS = frozenset(
 )
 
 _COMMON = {"--noevents", "--milestones", "--WBS", "--status", "--country"}
-_PLAN = _COMMON | {"--empty", "--nodurations", "--includenotes"}
+_PLAN = _COMMON | {"--empty", "--nodurations"}
 _MINI = _COMMON | {"--empty", "--durations"}
 
 #: The per-view gating: which filter flags each subcommand registers.
@@ -42,7 +41,7 @@ _EXPECTED = {
     "blockplan": _PLAN,
     "gantt": _PLAN,
     "compactplan": _PLAN,
-    "pit": _COMMON | {"--empty", "--includenotes"},
+    "pit": _COMMON | {"--empty"},
     "mini": _MINI,
     "mini-icon": _MINI,
     "candybar": _MINI,

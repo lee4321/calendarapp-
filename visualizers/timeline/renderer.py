@@ -27,6 +27,7 @@ from renderers.duration_bar import (
     plan_bar,
     record_bar_notices,
     repeated_number,
+    shows_event_notes,
 )
 from renderers.glyph_cache import get_ink_extents
 from renderers.lines import draw_line
@@ -1310,7 +1311,7 @@ class TimelineRenderer(BaseSVGRenderer):
 
         # Column 2, row 2: the notes.
         notes = (item.event.notes or "").strip()
-        if notes:
+        if notes and shows_event_notes(config, "timeline"):
             fitted_notes = self._cell_font_size(row_h, notes_path, notes_size)
             self._draw_text(
                 col2_x,

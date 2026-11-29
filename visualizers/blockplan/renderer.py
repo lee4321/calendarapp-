@@ -50,6 +50,7 @@ from renderers.duration_bar import (
     plan_bar,
     record_bar_notices,
     repeated_number,
+    shows_event_notes,
 )
 from renderers.svg_base import BaseSVGRenderer
 from renderers.text_utils import string_width
@@ -1076,7 +1077,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
             if ev_day not in visible_set:
                 continue
             x = span.boundary(ev_day)
-            has_notes = bool(config.include_notes and event.notes and str(event.notes).strip())
+            has_notes = bool(shows_event_notes(config, "blockplan") and event.notes and str(event.notes).strip())
             has_date = show_date
             date_text = ""
             if has_date:

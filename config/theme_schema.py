@@ -649,7 +649,8 @@ class Durations:
     """Durations, in every view."""
 
     #: Rows on a duration bar; a view may override it with its own ``bar_rows``.
-    #: A bar too short for two rows falls back to one.
+    #: A bar too short for two rows falls back to one.  It also says whether a view
+    #: shows notes with its single-day events: with 2 rows it does, with 1 it does not.
     bar_rows: BarRows = 1
 
     #: Icon set (a key of the program's icon sets) used when numbering durations.

@@ -60,7 +60,6 @@ Probe = tuple[str, dict[str, list[str]], bool]
 PROBES: list[Probe] = [
     ("--header", {"--header": [], "--headerleft": ["Left"], "--headercenter": ["Center"], "--headerright": ["Right"]}, True),
     ("--footer", {"--footer": [], "--footerleft": ["Left"], "--footercenter": ["Center"], "--footerright": ["Right"]}, True),
-    ("--includenotes", {"--includenotes": []}, True),
     ("--weeknumbers", {"--weeknumbers": []}, True),
     ("--monthnames", {"--monthnames": []}, True),
     ("--durations", {"--durations": []}, True),

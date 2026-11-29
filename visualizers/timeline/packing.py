@@ -43,6 +43,7 @@ import arrow
 
 from config.config import CalendarConfig
 from config.role_styles import role_text
+from renderers.duration_bar import shows_event_notes
 from renderers.text_utils import string_width
 from shared.data_models import Event
 from shared.item_order import sort_events
@@ -126,7 +127,7 @@ def resolve_box_size(events: Sequence[Event], config: CalendarConfig) -> tuple[f
         (
             max(
                 measure(ev.task_name, name_path, name_size),
-                measure(ev.notes or "", notes_path, notes_size),
+                measure((ev.notes or "") if shows_event_notes(config, "timeline") else "", notes_path, notes_size),
             )
             for ev in events
         ),

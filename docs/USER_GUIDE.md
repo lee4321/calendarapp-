@@ -225,7 +225,6 @@ table by hand.
 | `--headerleft`, `-hl` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `timeline`, `weekly` | Left header text |  |
 | `--headerright`, `-hr` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `timeline`, `weekly` | Right header text |  |
 | `--icons` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Write one SVG per icon the chart drew into the run folder (on by default) | default `False` |
-| `--includenotes`, `-notes` |  | `blockplan`, `compactplan`, `gantt`, `pit`, `timeline`, `weekly` | Show notes with event names | default `False` |
 | `--margin`, `-m` |  | `blockplan`, `candybar`, `compactplan`, `gantt`, `mini`, `mini-icon`, `pit`, `timeline`, `weekly` | Add page margins | default `False` |
 | `--milestones`, `-mo` |  | `blockplan`, `candybar`, `compactplan`, `excelblockplan`, `exportdata`, `gantt`, `mini`, `mini-icon`, `pit`, `text-mini`, `timeline`, `weekly` | Show only milestones | default `False` |
 | `--mini-columns`, `-mc` | `N` | `mini`, `mini-icon`, `text-mini` | Number of months per row in mini calendar (default: 3) |  |
@@ -301,8 +300,8 @@ no event or duration rows — ready to fill in as a project-planning template.
 
 The command-line surface mirrors `blockplan` so the same filter flags work:
 `--theme`, `--weekends`, `--weekend-days`, `--country`, `--noevents`,
-`--nodurations`, `--milestones`, `--WBS`, `--status`, `--empty`. (There is no
-`--includenotes` — the Notes column is always emitted.)
+`--nodurations`, `--milestones`, `--WBS`, `--status`, `--empty`. The Notes
+column is always emitted.
 
 The label columns are **not** frozen, and no freeze pane is set at all — with
 the full events-table column set the label block is far wider than a screen,
@@ -586,7 +585,7 @@ In timeline, single-day events and multi-day durations are rendered differently 
 - Event callouts and duration bars take their colors from `palettes.event`, cycling in sorted order when there are more items than colors; with `durations.wbs_group_depth` above 0 a WBS family shares one color across callouts and bars. A `style_rules` fill wins.
 - Event markers on the main axis are always plain circles; event icons, when present and found in the icon table, appear inside the event callout box next to the title instead of on the axis marker.
 - A callout box is two columns: the event's icon over its **start date** on the leading side (`timeline.events.icon_column_ratio` sets the split, 15% by default), the name over the notes on the other. Both columns are filled whichever way the axis runs.
-- **A duration bar is the standard duration bar**: continuation arrows, start and end dates, the event's icon, the WBS and the name, with the notes on a second row when `durations.bar_rows` (or a view's own `bar_rows`) is `2`. Weekly, blockplan, compactplan and timeline draw it, and `--includenotes` does not affect it. On the weekly calendar each week's piece carries the same content, with continuation arrows only where the activity runs past the calendar. Its height follows its text sizes and row count, its colors come from `boxes.duration`, the text styles and style rules, and its dates from `durations.dates`. On a vertical axis the start is at the top, the text reads bottom-to-top, and the icon and WBS trade places. A bar text color may be `auto`, which picks black or white to suit each bar. See [the duration bar specification](DURATION_BAR_SPEC.md).
+- **A duration bar is the standard duration bar**: continuation arrows, start and end dates, the event's icon, the WBS and the name, with the notes on a second row when `durations.bar_rows` (or a view's own `bar_rows`) is `2`. Weekly, blockplan, compactplan and timeline draw it; gantt keeps its own bars, since its task table already shows the same information. The same rows decide notes on single-day events: with `2`, weekly, blockplan, timeline and PIT show them, and with `1` they do not. On the weekly calendar each week's piece carries the same content, with continuation arrows only where the activity runs past the calendar. Its height follows its text sizes and row count, its colors come from `boxes.duration`, the text styles and style rules, and its dates from `durations.dates`. On a vertical axis the start is at the top, the text reads bottom-to-top, and the icon and WBS trade places. A bar text color may be `auto`, which picks black or white to suit each bar. See [the duration bar specification](DURATION_BAR_SPEC.md).
 - **Duration bars span exactly their dates.** Each edge sits at the x of the day it names, so every bar starting on a given day shares a left edge and every bar ending on one shares a right edge — bars can be read against the axis and against each other. One vertical leader ties the bar back to the axis, drawn from the start date; a second at the end date would cross every bar stacked between the two edges.
 - **When a bar is too short for its contents** it is *not* widened, since its edges are its dates. It squeezes its contents to as little as 70%, then shortens the name and notes, then leaves off the WBS and dates, and last shows only its number. Notes give way before the name. The run's details document lists what each bar left off. A two-row lane that would leave the page falls back to one row.
 - A **vertical** timeline follows the same rules along its own axis: a bar runs from its start date to its end date, carries the one start-date leader, and breaks and condenses its text rather than stretching. Its grid is the same one turned a quarter-turn — the columns run along the axis (start date at the top, name and notes between, end date at the bottom) and the rows across the bar's thickness. Text is rotated to read bottom→top with the bar; the icons stay upright, since an indicator on its side reads as a different glyph, and condense along the axis with the text rather than across it.
@@ -622,8 +621,8 @@ In weekly, day-box cells are drawn first, events and durations are placed into t
 - Day-box pattern and color decorations come from `style_rules` entries with `apply_to: box:day`. Rules can match on day context (federal/company holiday, nonworkday, weekend, date) and event criteria (task name, notes, WBS, percent complete, resource group/names, priority, milestone, rollup, event type). Rules layer additively in declaration order. If no rule supplies a pattern, `weekly.day_box.hash_pattern` is used as the fallback. See [Style rules](#style-rules-conditional-restyling) for the full syntax.
 - Single-day event text and event icons use the color a `style_rules` entry gives the event (for example by resource group); otherwise the `text.event_name` and `icons.event` colors.
 - Item placement order is controlled by `item_placement_order` (`events.item_placement_order`), shared by every visualizer that places or orders event data — not just weekly. Type tokens (`milestones`, `events`, `durations`) determine grouping order; `wbs` orders WBS-having rows first (numeric comparison) with WBS-less rows always last; `priority` or `alphabetical` determine ordering within a group or the whole list; any other string names an events-table field; a mapping (e.g. `{resource_group: "Executive"}`) is a criteria token using the same select vocabulary as `style_rules`, and matching events sort ahead of non-matching ones. Defaults to `[wbs, start_date]` when a theme doesn't set it.
-- Events with notes need two free rows in the day box when `-notes` is enabled. Durations with notes also require two stacked rows for their double-height bar; if that space is not available, they overflow instead of being compressed into a one-row notes layout.
-- Continuation dates on duration bars (drawn when a duration starts before the calendar's first visible day or ends after the last) sit **inside** the bar — the start date is drawn just right of the left continuation arrow, the end date is drawn just left of the right continuation arrow, both vertically centered with the bar's name baseline.
+- With `durations.bar_rows` or `weekly.bar_rows` at `2`, an event with notes needs two free rows together in the day box, or it overflows. A two-row duration bar without two free rows falls back to one row; with no free row it overflows.
+- A duration bar shows its start and end dates in every week it reaches (`durations.dates` sets whether and how), and a continuation arrow only where the activity starts before the calendar's first visible day or ends after its last.
 
 #### Overflow
 
@@ -1293,10 +1292,10 @@ uv run python ecalendar.py pit 20260101 20261231 \
   --milestones \
   --outputfile output/pit_milestones_2026.svg
 
-# Fiscal calendar, includes notes (add a fiscal_quarter tick row to timescale.primary and lines.leader.dasharray in the theme)
+# Fiscal calendar (add a fiscal_quarter tick row to timescale.primary and lines.leader.dasharray in the theme;
+# for notes under the labels, set pit.bar_rows: 2)
 uv run python ecalendar.py pit 20260101 20271231 \
   --fiscal "4-5-4" \
-  --includenotes \
   --outputfile output/pit_program.svg
 
 # Future-dated "today" line: set today.date / today.label in the theme
@@ -1317,7 +1316,6 @@ These flags are shared with other visualizers and apply identically to `pit`:
 |---|---|---|
 | `--noevents` | `-ne` | Exclude regular (non-milestone) events |
 | `--milestones` | `-ms` | Include milestone events |
-| `--includenotes` | `-in` | Render the Notes field as a second label line |
 | `--WBS` | | WBS filter expression (prefix-based, comma-separated, `!` excludes) |
 | `--empty` | `-e` | Render with no events (blank axis) |
 | `--status` | | Event status filter (active, draft, cancelled, on_hold, all) |
@@ -1365,7 +1363,7 @@ The following CSS classes are emitted on PIT SVG elements for external styleshee
 | `ec-pit-event-marker` | Non-milestone marker glyph or shape |
 | `ec-milestone-marker` | Milestone marker glyph or shape |
 | `ec-event-name` | Label name text `<g>` |
-| `ec-event-notes` | Label notes text `<g>` (present only when `--includenotes`) |
+| `ec-event-notes` | Label notes text `<g>` (present only when `pit.bar_rows` or `durations.bar_rows` is `2`) |
 | `ec-event-date` | Opposite-side date text `<g>` |
 | `ec-today-line` | The today `<line>` element |
 | `ec-today-label` | The today-line label text `<g>` |
@@ -1450,7 +1448,7 @@ Every run also writes a [details document](#the-details-document) — see
 uv run python ecalendar.py gantt 20260202 20260731 -of gantt_h1.svg
 
 # One programme only, using the WBS filter, with notes in the task rows
-uv run python ecalendar.py gantt 20260202 20260731 --WBS NP --includenotes -of nimbuspay.svg
+uv run python ecalendar.py gantt 20260202 20260731 --WBS NP -of nimbuspay.svg
 
 # Show weekends as shaded columns instead of removing them from the axis
 uv run python ecalendar.py gantt 20260202 20260430 --weekends 1 -of gantt_7day.svg
@@ -1642,7 +1640,6 @@ These flags are shared with the other plan views and apply identically to `gantt
 | `--noevents` | `-ne` | Exclude single-day events |
 | `--nodurations` | `-nd` | Exclude multi-day durations |
 | `--milestones` | `-mo` | Show only milestones |
-| `--includenotes` | `-notes` | Show notes with event names |
 | `--WBS` | | WBS filter expression (comma-separated, `!` excludes) |
 | `--status` | | Event status filter (`active` by default; `all` for everything) |
 | `--weekends` | `-w` | Weekend style 0-4 (see above) |

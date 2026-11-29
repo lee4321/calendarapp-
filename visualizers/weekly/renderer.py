@@ -33,6 +33,7 @@ from renderers.duration_bar import (
     plan_bar,
     record_bar_notices,
     repeated_number,
+    shows_event_notes,
 )
 from renderers.svg_base import BaseSVGRenderer
 from renderers.text_utils import shrinktext, string_width
@@ -1177,7 +1178,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
 
             if not used:
                 has_notes = bool(t.notes and str(t.notes).strip())
-                if config.include_notes and has_notes:
+                if shows_event_notes(config, "weekly") and has_notes:
                     if (rownumber + 1) < numofrows:
                         nrow = rownumber + 1
                         (
