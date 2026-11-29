@@ -111,6 +111,23 @@ class BarAppearance:
     icon_color: str
     arrow_color: str
     style: BarStyle
+    #: Opacity of the arrows and icon; the box and inks carry their own.
+    mark_opacity: float = 1.0
+
+
+def dimmed(appearance: BarAppearance, factor: float) -> BarAppearance:
+    """*appearance* with the whole bar faded by *factor*, as for an activity that is not active."""
+    if factor >= 1.0:
+        return appearance
+    box = dict(appearance.box)
+    for key in ("fill_opacity", "stroke_opacity"):
+        box[key] = box[key] * factor
+    return dataclasses.replace(
+        appearance,
+        box=box,
+        inks={zone: dataclasses.replace(ink, opacity=ink.opacity * factor) for zone, ink in appearance.inks.items()},
+        mark_opacity=appearance.mark_opacity * factor,
+    )
 
 
 def bar_rows(config: CalendarConfig, view: str) -> int:
@@ -384,6 +401,7 @@ def draw_duration_bar(
                     # No box:duration halo: the bar is that box, and a halo
                     # would spill past the width the plan gave the icon.
                     css_class="ec-duration-icon",
+                    opacity=appearance.mark_opacity,
                 )
             else:
                 ink = appearance.inks[placement.zone]
@@ -431,6 +449,7 @@ def _draw_arrow(
         transform=_transform(cx, cy, squeeze, turn=False, vertical=vertical),
         css_class="ec-duration-icon",
         details_role="continuation_before" if before else "continuation_after",
+        opacity=appearance.mark_opacity,
     )
 
 

@@ -1612,6 +1612,9 @@ weekly:
   # Overrides ``durations.bar_rows`` in this view; unset follows it.
   # [one of: 1 | 2 (may be left unset)]
   bar_rows: null
+  # Corner rounding of weekly duration bars; unset follows ``boxes.duration.corner_radius``.
+  # [a number (may be left unset)]
+  bar_corner_radius: null
   day_box:
     # [text (may be left unset)]
     hash_pattern: null

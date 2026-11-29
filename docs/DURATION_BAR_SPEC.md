@@ -1,7 +1,7 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phases 1–5 are built. Blockplan, timeline and compactplan
-draw the standard bar; weekly and gantt do not yet.
+Status: **approved**. Phases 1–6 are built. Weekly, blockplan, timeline and
+compactplan draw the standard bar; gantt does not yet.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -327,6 +327,24 @@ step and vertical bars to `output/durationbar_sheet/sheet.svg`.
   row.
 - The key's bar swatches in the details document are unchanged; its continuation
   symbols still come from `continuation`.
+
+## Weekly
+
+- A bar takes day box rows: one per row of bar text, or more if a style rule
+  enlarges the text past them. The rows must be free together on every day of
+  the activity. Two rows fall back to one; with no free row the activity
+  overflows, marked on its first day as before.
+- A two-row bar keeps two rows even for an activity without notes.
+- Continuation arrows compare the activity with the calendar's first and last
+  visible days. Before this, an activity starting or ending on a hidden day
+  inside the calendar got an arrow.
+- Without a style rule, bars take `boxes.duration.fill`. An activity that is not
+  active (draft, on hold and so on) is faded whole.
+- Corner rounding follows `weekly.bar_corner_radius`, or
+  `boxes.duration.corner_radius` when it is unset. The default theme sets 2pt for
+  weekly only.
+- A shortfall is reported once per activity, saying how many weekly pieces have
+  it.
 
 ## 11. Plan
 

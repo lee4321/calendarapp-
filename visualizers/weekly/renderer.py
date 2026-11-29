@@ -7,8 +7,9 @@ Renders weekly calendar visualization using drawsvg for SVG generation.
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
-from dataclasses import dataclass
+import math
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import arrow
@@ -21,6 +22,18 @@ from config.config import (
     weekend_style_starts_sunday,
 )
 from renderers.details_record import DRAWN_PARTIAL
+from renderers.duration_bar import (
+    BarAppearance,
+    bar_appearance,
+    bar_content,
+    bar_exceptions,
+    bar_rows,
+    dimmed,
+    draw_duration_bar,
+    plan_bar,
+    record_bar_notices,
+    repeated_number,
+)
 from renderers.svg_base import BaseSVGRenderer
 from renderers.text_utils import shrinktext, string_width
 from renderers.timescale import PeriodLabels, grid_period_labels
@@ -28,6 +41,7 @@ from shared import style_trace
 from shared.data_models import Event
 from shared.date_utils import get_week_number
 from shared.day_classifier import classify_day
+from shared.duration_bar import BarStyle, bar_height, row_sizes
 from shared.fiscal_renderer import get_fiscal_period_color
 from shared.item_order import sort_events
 from shared.palettes import resolve_theme_palettes
@@ -285,6 +299,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
             config, coordinates, db, adjustedstart, adjustedend, events_by_day
         )
         self._note_visible_days(days_to_print)
+        self._number_counts = Counter(e.number_icon for e in event_objects if e.number_icon)
 
         rows_on_days, overflow_count, overflow_entries = self._place_all_events(
             config, event_objects, days_to_print, rows_on_days
@@ -1315,278 +1330,115 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         self,
         config: CalendarConfig,
         t: Event,
-        days_to_print: list,
+        days: list,
         rowcoords: dict,
-        rowids: list,
-        inline_notes: bool = False,
-    ):
-        """
-        Calculate position and draw duration rectangles.
+        slot_ids: list,
+        *,
+        rows: int,
+        calendar_days: list,
+        rule: StyleResult,
+        appearance: BarAppearance,
+    ) -> None:
+        """Draw *t* as a standard duration bar in each week it reaches.
 
         Args:
             config: Calendar configuration
             t: Event object
-            days_to_print: List of date keys
+            days: The visible days the activity covers
             rowcoords: Row coordinate tracking dict
-            rowids: List of row IDs
-            inline_notes: If True, append notes to name on one line (name: notes)
-                          instead of using a second row. Used when duration >= 3 days.
+            slot_ids: The day box rows the bar occupies, top first
+            rows: Rows of text on the bar
+            calendar_days: Every day the calendar shows; an activity gets a
+                continuation arrow only for running past these
+            rule: What the style rules say about the activity
+            appearance: The bar's look
         """
-        list_of_rects = []
-        days_to_print = sorted(days_to_print)
-        rowids = sorted(rowids)
+        days = sorted(days)
+        top_slot, slots = min(slot_ids), len(slot_ids)
 
-        has_notes = bool(t.notes and str(t.notes).strip())
-        use_double_height = config.include_notes and has_notes and not inline_notes
+        # One piece per week: the day boxes sharing a top edge, joined up.
+        pieces: list[list[float]] = []
+        for day in days:
+            x, y, width = rowcoords[day][top_slot][:3]
+            if pieces and pieces[-1][1] == y:
+                pieces[-1][2] += width
+            else:
+                pieces.append([x, y, width])
 
-        # In SVG space rowids[0] is always the top row (smallest Y = highest on
-        # page).  Use it as the rect's anchor regardless of single/double height.
-        rowid = rowids[0]
-        lower_rowid = rowids[1] if len(rowids) > 1 else rowids[0]
+        slot_h = rowcoords[days[0]][top_slot][3]
+        height = min(bar_height(rows, appearance.style), slots * slot_h)
 
-        oneday = days_to_print[0]
-        (X, Y, W, H, tx, ty, ix, iy, _B) = rowcoords[oneday][rowid]
-        if use_double_height:
-            H = H * 2
-            # rowids[0] is the top row in SVG space (smaller Y = higher on page);
-            # its texty is where the task name should appear.
-            # rowids[1] is the row below it; its texty is where notes appear.
-            name_ty = ty  # ty from rowids[0], the top row
-            (_, _, _, _, _, notes_ty, _, _, _) = rowcoords[oneday][lower_rowid]
-        else:
-            name_ty = ty
-            notes_ty = ty
+        continues_before = str(t.start)[:8] < min(calendar_days)
+        continues_after = str(t.end)[:8] > max(calendar_days)
 
-        for i, oneday in enumerate(days_to_print):
-            (Xb, Yb, Wb, Hb, txb, tyb, ixb, iyb, _Bb) = rowcoords[oneday][rowid]
-            if i > 0 and Yb == Y:
-                W = W + Wb
-            if Yb != Y:
-                list_of_rects.append((X, Y, W, H, tx, name_ty, ix, iy, notes_ty))
-                X, Y, W, H = Xb, Yb, Wb, Hb
-                tx, ty, ix, iy = txb, tyb, ixb, iyb
-                if use_double_height:
-                    H = H * 2
-                    name_ty = ty  # ty from rowids[0] for the new week segment
-                    (_, _, _, _, _, notes_ty, _, _, _) = rowcoords[oneday][lower_rowid]
-                else:
-                    name_ty = ty
-                    notes_ty = ty
-
-        list_of_rects.append((X, Y, W, H, tx, name_ty, ix, iy, notes_ty))
-
-        _ls_dur = config.get_line_style("ec-duration-bar")
-        _ts_en = config.get_text_style("ec-event-name")
-        _ts_notes = config.get_text_style("ec-event-notes")
-
-        style_engine = StyleEngine(_weekly_style_rules(config))
-        dur_style = style_engine.evaluate_event(t)
-
-        rect_kwargs = dur_style.rect_overrides(
-            fill=config.theme_v3.boxes.duration.fill,
-            stroke=config.theme_v3.boxes.duration.stroke,
-            stroke_width=0.5,
-            stroke_dasharray=_ls_dur.dasharray or None,
-        )
-
-        tk_en = self._tk("text:event_name")
-        tk_notes = self._tk("text:event_notes")
-        name_font, name_size, name_color, _name_opacity = dur_style.text_override(
-            "duration_name",
-            font=tk_en.get("font") or _ts_en.font,
-            font_size=tk_en.get("size"),
-            color=tk_en.get("color") or _ts_en.color,
-        )
-        notes_font, notes_size, notes_color, _notes_opacity = dur_style.text_override(
-            "duration_notes",
-            font=tk_notes.get("font") or _ts_notes.font,
-            font_size=tk_notes.get("size"),
-            color=tk_notes.get("color") or _ts_notes.color,
-        )
-
-        _is_di = config.get_icon_style("ec-duration-icon")
-        icon_to_draw = dur_style.icon if dur_style.icon is not None else t.icon
-        icon_color = dur_style.icon_color or _is_di.color
-        # Theme-declared `icon:duration` size wins; fall back to the global
-        # event/duration size when the theme is silent.
-        icon_size = _is_di.size if _is_di.size is not None else _event_icon_size(config)
-        icon_gap = icon_size * 0.4
-
-        name_font_path = ""
-        if icon_to_draw:
-            try:
-                name_font_path = get_font_path(name_font)
-            except KeyError:
-                name_font_path = ""
-
-        first_visible_date = arrow.get(days_to_print[0], "YYYYMMDD").date()
-        last_visible_date = arrow.get(days_to_print[-1], "YYYYMMDD").date()
-        actual_start_date = arrow.get(t.start).date()
-        actual_end_date = arrow.get(t.end).date()
-        continues_left = actual_start_date < first_visible_date
-        continues_right = actual_end_date > last_visible_date
-
-        bar_fill = rect_kwargs.get("fill")
+        fill = str(appearance.box["fill"])
         note = self._details_note(t)
         if note is not None:
-            note.assigned_color = str(bar_fill) if bar_fill else None
-            note.color_source = "style rule" if dur_style.fill_color else "theme"
-            note.continues_before = note.continues_before or continues_left
-            note.continues_after = note.continues_after or continues_right
+            note.assigned_color = fill
+            note.color_source = "style rule" if rule.fill_color else "theme"
+            note.continues_before = note.continues_before or continues_before
+            note.continues_after = note.continues_after or continues_after
         self._note_color(
-            bar_fill,
-            "Style rule" if dur_style.fill_color else "Duration bar",
+            fill,
+            "Style rule" if rule.fill_color else "Duration bar",
             (note.color_source if note else None) or "theme",
         )
-        self._note_mark("bar", bar_fill)
-        if continues_left or continues_right:
+        self._note_mark("bar", fill)
+        if continues_before or continues_after:
             self._note_drawn(t, DRAWN_PARTIAL)
-        cont_icon_left = "arrow-left"
-        cont_icon_right = "arrow-right"
-        cont_size = icon_size
-        cont_pad = 2.0
-        cont_start_str = arrow.get(t.start).format("M/D/YY")
-        cont_end_str = arrow.get(t.end).format("M/D/YY")
-        last_idx = len(list_of_rects) - 1
 
-        status_opacity = _status_opacity(getattr(t, "status", None))
-        # Compose with any theme-supplied fill_opacity already in rect_kwargs.
-        rect_kwargs = dict(rect_kwargs)
-        rect_kwargs["fill_opacity"] = rect_kwargs.get("fill_opacity", 1.0) * status_opacity
-
-        for i_rect, (X, Y, Width, Height, _tx, name_ty, _ix, _iy, notes_ty) in enumerate(list_of_rects):
-            self._draw_rect(
-                X,
-                Y,
-                Width,
-                Height,
-                rx=2,
-                css_class="ec-duration-bar",
-                **rect_kwargs,
+        requested = bar_rows(config, "weekly")
+        notices: dict[tuple[str, str], int] = {}
+        for index, (x, y, width) in enumerate(pieces):
+            # Every piece is offered the same content; each fits what it can.
+            content = bar_content(
+                config,
+                t,
+                continues_before=continues_before and index == 0,
+                continues_after=continues_after and index == len(pieces) - 1,
+                icon=rule.icon if rule.icon is not None else t.icon,
+                number_icon=t.number_icon,
             )
+            plan = plan_bar(config, content, appearance, width, rows)
+            top = y + (slots * slot_h - height) / 2.0
+            draw_duration_bar(self, config, plan, appearance, x, top, width, height, event=t)
 
-            display_name = f"{t.task_name}: {t.notes}" if inline_notes and has_notes else t.task_name
-            centerX = X + (Width / 2)
-            text_max_width = Width
-            if icon_to_draw:
-                text_max_width = max(0.0, Width - (icon_size + icon_gap) * 2)
-            self._draw_text(
-                centerX,
-                name_ty,
-                display_name,
-                name_font,
-                name_size,
-                fill=name_color,
-                fill_opacity=status_opacity,
-                anchor="middle",
-                max_width=text_max_width,
-                css_class="ec-event-name",
-            )
+            found = bar_exceptions(plan, content, requested)
+            repeated = repeated_number(plan, content, getattr(self, "_number_counts", {}))
+            for notice in [*found, repeated] if repeated else found:
+                notices[notice] = notices.get(notice, 0) + 1
 
-            if icon_to_draw:
-                measured = string_width(display_name or "", name_font_path, name_size) if name_font_path else 0.0
-                rendered_w = min(measured, text_max_width)
-                icon_x = centerX - (rendered_w / 2) - icon_gap - icon_size
-                icon_x = max(X + 2.0, icon_x)
-                # Align icon midline with name text midline: text center sits at
-                # baseline - 0.3*name_size; icon center at baseline - 0.3*icon_size.
-                icon_baseline_y = name_ty - 0.3 * (name_size - icon_size)
-                self._draw_icon_svg(
-                    icon_to_draw,
-                    icon_x,
-                    icon_baseline_y,
-                    icon_size,
-                    color=icon_color,
-                    fallback_name=config.theme_v3.icons.missing.name,
-                    fallback_size=config.theme_v3.icons.missing.size,
-                    fallback_color=config.theme_v3.icons.missing.color,
-                    css_class="ec-duration-icon",
-                    box_token="box:duration",
-                    box_ctx=self._event_ctx(t),
-                    opacity=status_opacity,
-                )
+        # One entry per shortfall, saying how many of the weekly pieces have it.
+        record_bar_notices(
+            self,
+            t,
+            [
+                (kind, detail if len(pieces) == 1 else f"{detail} ({count} of {len(pieces)} weekly pieces)")
+                for (kind, detail), count in notices.items()
+            ],
+        )
 
-            # Continuation dates sit INSIDE the bar, alongside the arrow icon:
-            #   left side  → date is drawn just right of the left arrow
-            #   right side → date is drawn just left of the right arrow
-            # Both share the icon's baseline (name_ty) and use a center-aligned
-            # baseline shift so the smaller text is vertically centered with
-            # the icon ("vertical center = baseline - 0.3 * size" convention).
-            if continues_left and i_rect == 0:
-                cont_left_x = X + cont_pad
-                cont_baseline_y = name_ty - 0.3 * (name_size - cont_size)
-                self._draw_icon_svg(
-                    cont_icon_left,
-                    cont_left_x,
-                    cont_baseline_y,
-                    cont_size,
-                    details_role="continuation_before",
-                    anchor="start",
-                    color=icon_color,
-                    fallback_name=config.theme_v3.icons.missing.name,
-                    fallback_size=config.theme_v3.icons.missing.size,
-                    fallback_color=config.theme_v3.icons.missing.color,
-                    css_class="ec-duration-icon",
-                    opacity=status_opacity,
-                )
-                date_gap = cont_size * 0.3
-                date_baseline_y = name_ty + 0.3 * (notes_size - cont_size)
-                self._draw_text(
-                    cont_left_x + cont_size + date_gap,
-                    date_baseline_y,
-                    cont_start_str,
-                    notes_font,
-                    notes_size,
-                    fill=notes_color,
-                    fill_opacity=status_opacity,
-                    anchor="start",
-                    css_class="ec-duration-date",
-                )
+    @staticmethod
+    def _slots_for(rows: int, style: BarStyle, slot_h: float) -> int:
+        """Day box rows a bar of *rows* text rows takes.
 
-            if continues_right and i_rect == last_idx:
-                cont_right_x = X + Width - cont_pad
-                cont_baseline_y = name_ty - 0.3 * (name_size - cont_size)
-                self._draw_icon_svg(
-                    cont_icon_right,
-                    cont_right_x,
-                    cont_baseline_y,
-                    cont_size,
-                    details_role="continuation_after",
-                    anchor="end",
-                    color=icon_color,
-                    fallback_name=config.theme_v3.icons.missing.name,
-                    fallback_size=config.theme_v3.icons.missing.size,
-                    fallback_color=config.theme_v3.icons.missing.color,
-                    css_class="ec-duration-icon",
-                    opacity=status_opacity,
-                )
-                date_gap = cont_size * 0.3
-                date_baseline_y = name_ty + 0.3 * (notes_size - cont_size)
-                self._draw_text(
-                    cont_right_x - cont_size - date_gap,
-                    date_baseline_y,
-                    cont_end_str,
-                    notes_font,
-                    notes_size,
-                    fill=notes_color,
-                    fill_opacity=status_opacity,
-                    anchor="end",
-                    css_class="ec-duration-date",
-                )
+        One each, for as long as the bar's text fits in them; a style rule
+        that enlarges the text past that takes as many as it needs.
+        """
+        text_h = sum(row_sizes(rows, style))
+        return max(rows, math.ceil(text_h / slot_h - 1e-6))
 
-            if use_double_height:
-                self._draw_text(
-                    centerX,
-                    notes_ty,
-                    str(t.notes),
-                    notes_font,
-                    notes_size,
-                    fill=notes_color,
-                    fill_opacity=status_opacity,
-                    anchor="middle",
-                    max_width=Width,
-                    css_class="ec-event-notes",
-                )
+    @staticmethod
+    def _free_slots(days: list, rowcoords: dict, slots: int) -> list[int] | None:
+        """The highest run of *slots* day box rows free on every one of *days*."""
+        if not days:
+            return None
+        count = min(len(rowcoords[day]) for day in days)
+        for first in range(count - slots + 1):
+            wanted = range(first, first + slots)
+            if not any(rowcoords[day][row][-1] for day in days for row in wanted):
+                return list(wanted)
+        return None
 
     def _place_duration(
         self,
@@ -1599,6 +1451,10 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         """
         Place multi-day duration on calendar.
 
+        The activity takes the theme's rows when that many day box rows are
+        free together on all its days, and one row otherwise; the choice
+        holds for all its weeks.
+
         Args:
             config: Calendar configuration
             days_to_print: List of all calendar days
@@ -1609,73 +1465,44 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         Returns:
             Tuple of (updated rowcoords, had_overflow)
         """
-        duration_dates = []
-        daystart = arrow.get(t.start)
-        daystart = arrow.get(daystart.date())
-        dayend = arrow.get(t.end)
-        dayend = arrow.get(dayend.date())
-
-        for oneday in arrow.Arrow.range("day", daystart, dayend):
-            duration_dates.append(oneday.format("YYYYMMDD"))
-
-        calendardays = set(days_to_print)
-        possible_dates = duration_dates.copy()
-
-        for oneday in possible_dates:
-            if oneday not in calendardays:
-                duration_dates.remove(oneday)
-
-        if len(duration_dates) == 0:
+        start, end = str(t.start)[:8], str(t.end)[:8]
+        duration_dates = sorted(day for day in days_to_print if start <= day <= end)
+        if not duration_dates:
             return rowcoords, False
 
-        List_of_Possibilities = []
+        rule = StyleEngine(_weekly_style_rules(config)).evaluate_event(t)
+        appearance = dimmed(
+            bar_appearance(config, rule, config.theme_v3.boxes.duration.fill),
+            _status_opacity(getattr(t, "status", None)),
+        )
+        radius = config.theme_v3.weekly.bar_corner_radius
+        if radius is not None:
+            appearance = replace(appearance, box={**appearance.box, "rx": radius})
 
-        for dateid in duration_dates:
-            for rowid in rowcoords[dateid]:
-                (_X, _Y, _W, _H, _tx, _ty, _ix, _iy, B) = rowcoords[dateid][rowid]
-                if not B:
-                    List_of_Possibilities.append(rowid)
+        requested = bar_rows(config, "weekly")
+        for rows in (2, 1) if requested == 2 else (1,):
+            first_day = rowcoords[duration_dates[0]]
+            if not first_day:
+                break
+            slots = self._slots_for(rows, appearance.style, first_day[0][3])
+            slot_ids = self._free_slots(duration_dates, rowcoords, slots)
+            if slot_ids is None:
+                continue
+            self._place_duration_rect(
+                config,
+                t,
+                duration_dates,
+                rowcoords,
+                slot_ids,
+                rows=rows,
+                calendar_days=days_to_print,
+                rule=rule,
+                appearance=appearance,
+            )
+            return self._mark_rows_used(duration_dates, rowcoords, slot_ids), False
 
-        List_of_Possibilities.sort()
-        rowids = []
-        rownotfound = True
-
-        has_notes = bool(t.notes and str(t.notes).strip())
-        use_double_height = config.include_notes and has_notes
-        use_inline_notes = False
-
-        if use_double_height:
-            for rowid in range(1, config.maxrows):
-                if List_of_Possibilities.count(rowid) == len(duration_dates) and List_of_Possibilities.count(
-                    rowid - 1
-                ) == len(duration_dates):
-                    rownotfound = False
-                    rowids = [rowid - 1, rowid]
-                    self._place_duration_rect(config, t, duration_dates, rowcoords, rowids, inline_notes=False)
-                    rowcoords = self._mark_rows_used(duration_dates, rowcoords, rowids)
-                    break
-        else:
-            for rowid in range(config.maxrows):
-                if List_of_Possibilities.count(rowid) == len(duration_dates):
-                    rownotfound = False
-                    rowids = [rowid]
-                    self._place_duration_rect(
-                        config,
-                        t,
-                        duration_dates,
-                        rowcoords,
-                        rowids,
-                        inline_notes=use_inline_notes,
-                    )
-                    rowcoords = self._mark_rows_used(duration_dates, rowcoords, rowids)
-                    break
-
-        if rownotfound:
-            logger.debug(f"Row not found for duration: {t.task_name}")
-            # Use first visible calendar date, not t.datekey which may be a
-            # hidden weekend when weekend_style == 0.
-            overflow_daykey = duration_dates[0]
-            self._process_overflow(config, config.CalendarCoord, t, overflow_daykey)
-            return rowcoords, True
-
-        return rowcoords, False
+        logger.debug(f"Row not found for duration: {t.task_name}")
+        # Use first visible calendar date, not t.datekey which may be a
+        # hidden weekend when weekend_style == 0.
+        self._process_overflow(config, config.CalendarCoord, t, duration_dates[0])
+        return rowcoords, True

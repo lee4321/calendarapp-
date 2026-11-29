@@ -1,324 +1,305 @@
 """
-Tests for duration bar height and placement with and without notes when
-include_notes is enabled.
+The standard duration bar on the weekly calendar, and notes on its events.
 
-Covers:
-- _place_duration_rect only doubles height when the event has notes.
-- _place_duration only selects a two-row slot when BOTH rows are free on every
-  duration day, preventing double-height bars from overlapping an already-placed
-  single-height bar in the upper row (e.g. "API Design Phase" overlaying
-  "PI-7 Release Cycle" as observed in the --includenotes output).
+How a bar fits its contents is tests/test_duration_bar.py's business.  These
+cover what the weekly view decides: which day box rows a bar takes, how an
+activity splits into one piece per week, which pieces carry continuation
+arrows, and what the run details are told.  Single-day event notes still
+follow ``--includenotes``.
 """
 
 from collections import defaultdict
 
+import arrow
+import pytest
 from band_helpers import update_theme
 
 from config.config import create_calendar_config, setfontsizes
 from config.role_styles import role_text
+from config.theme_loader import load_theme
+from renderers.details_record import DetailsRecord
+from renderers.duration_bar import bar_appearance
 from shared.data_models import Event
+from shared.duration_bar import bar_height
 from visualizers.weekly.renderer import WeeklyCalendarRenderer
+
+DAY_W = 158.4
+BAR_FILL = "lightsteelblue"
 
 
 class _CaptureDurationRenderer(WeeklyCalendarRenderer):
-    """Renderer that captures rect and text calls instead of drawing them."""
+    """Renderer that captures rect, text and icon calls instead of drawing them."""
 
     def __init__(self):
         super().__init__()
-        self.rects = []  # list of (x, y, w, h, kwargs)
-        self.text_calls = []  # list of text strings (for content checks)
-        self.text_events = []  # list of (x, y, text, font_size) for ordering checks
-        self.text_draws = []  # list of draw metadata for style assertions
+        self.rects: list[tuple] = []  # (x, y, w, h, kwargs)
+        self.text_draws: list[dict] = []
+        self.icons: list[dict] = []
 
     def _draw_rect(self, x, y, w, h, **kwargs):
         self.rects.append((x, y, w, h, kwargs))
 
     def _draw_text(self, x, y, text, font_name, font_size, **kwargs):
-        self.text_calls.append(text)
-        self.text_events.append((x, y, text, font_size))
-        self.text_draws.append(
-            {
-                "x": x,
-                "y": y,
-                "text": text,
-                "font_name": font_name,
-                "font_size": font_size,
-                "fill": kwargs.get("fill"),
-            }
-        )
+        self.text_draws.append({"x": x, "y": y, "text": text, "font_name": font_name, "font_size": font_size, **kwargs})
 
-    def _draw_hash_lines(self, *args, **kwargs):
-        pass
-
-    def _draw_line(self, *args, **kwargs):
-        pass
+    def _draw_icon_svg(self, icon_name, x, baseline_y, size, **kwargs):
+        self.icons.append({"icon": icon_name, "x": x, "y": baseline_y, "size": size, **kwargs})
+        return True
 
     def _process_overflow(self, *args, **kwargs):
         pass
 
+    def texts(self, value: str) -> list[dict]:
+        return [d for d in self.text_draws if d["text"] == value]
 
-def _base_config(include_notes=True):
+    def bars(self) -> list[tuple]:
+        return [r for r in self.rects if r[4].get("css_class") == "ec-duration-bar"]
+
+    def arrows(self) -> list[tuple[str, float]]:
+        return [
+            (i["details_role"], i["x"])
+            for i in self.icons
+            if str(i.get("details_role") or "").startswith("continuation_")
+        ]
+
+
+def _config(*, rows: int = 1, include_notes: bool = False, **theme):
     config = create_calendar_config()
     config.pageX, config.pageY = 792.0, 1224.0
     config = setfontsizes(config)
     config.include_notes = include_notes
     config.maxrows = 10
+    theme.setdefault("durations", {}).setdefault("dates", {"show_start": True, "show_end": True})
+    theme.setdefault("boxes", {"duration": {"fill": BAR_FILL}})
+    update_theme(config, weekly={"bar_rows": rows}, **theme)
     return config
 
 
-def _make_rowcoords(config, days, x=0.0, base_y=100.0, w=158.4):
-    """Build a minimal rowcoords dict for the given list of day keys.
+def _slot_h(config) -> float:
+    return round(role_text(config, "event_name").size * 1.3, 2)
 
-    Mirrors production SVG layout: row 0 has the smallest Y (top of page),
-    each subsequent row sits below it (Y increases downward).
-    """
-    textrowheight = round(role_text(config, "event_name").size * 1.3, 2)
-    rowcoords = defaultdict(dict)
+
+def _rowcoords(config, days, base_y=100.0, slots=10):
+    """Day box rows as the weekly grid lays them: Monday first, a week per line."""
+    height = _slot_h(config)
+    coords: dict = defaultdict(dict)
+    first_monday = arrow.get(min(days), "YYYYMMDD").floor("week")
     for day in days:
-        y = base_y
-        for r in range(config.maxrows):
-            texty = y + textrowheight * 0.8
-            rowcoords[day][r] = (
-                x,
-                y,
-                w,
-                textrowheight,
-                x + 2,
-                texty,
-                x + 1,
-                texty,
-                False,
-            )
-            y = round(y + textrowheight, 2)
-    return rowcoords
+        date = arrow.get(day, "YYYYMMDD")
+        week = (date.floor("week") - first_monday).days // 7
+        x = date.weekday() * DAY_W
+        for r in range(slots):
+            y = round(base_y + week * 300.0 + r * height, 2)
+            texty = y + height * 0.8
+            coords[day][r] = (x, y, DAY_W, height, x + 2, texty, x + 1, texty, False)
+    return coords
 
 
-def _mark_row_used(rowcoords, days, rowid):
-    """Mark a specific row as used on all given days (simulates a prior placed bar)."""
+def _occupy(coords, days, slot):
     for day in days:
-        x, y, w, h, tx, ty, ix, iy, _ = rowcoords[day][rowid]
-        rowcoords[day][rowid] = (x, y, w, h, tx, ty, ix, iy, True)
-    return rowcoords
+        coords[day][slot] = (*coords[day][slot][:-1], True)
 
 
-def _make_event(task_name, start, end, notes=None):
-    return Event(
-        task_name=task_name,
-        start=start,
-        end=end,
-        notes=notes,
-        milestone=False,
-        percent_complete=0,
-        priority=1,
-        datekey=start,
-    )
+def _used(coords, day) -> set[int]:
+    return {slot for slot, row in coords[day].items() if row[-1]}
 
 
-def _get_duration_rect_height(config, event, days):
-    """Run _place_duration_rect and return the height of the drawn rect(s)."""
+def _days(first: str, last: str) -> list[str]:
+    span = arrow.Arrow.range("day", arrow.get(first, "YYYYMMDD"), arrow.get(last, "YYYYMMDD"))
+    return [d.format("YYYYMMDD") for d in span if d.weekday() < 5]
+
+
+def _event(name="Build", start="20260302", end="20260304", notes="Sprint goal", **extra):
+    return Event(task_name=name, start=start, end=end, notes=notes, priority=1, datekey=start, **extra)
+
+
+def _place(config, event, calendar=None, occupied=(), slots=10, record=False):
+    """Place *event* on a Monday-to-Friday calendar; returns the renderer, rows and overflow flag."""
+    calendar = calendar or _days("20260302", "20260313")
     renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-    textrowheight = round(role_text(config, "event_name").size * 1.3, 2)
-
-    # Determine rowids the same way _place_duration does
-    has_notes = bool(event.notes and str(event.notes).strip())
-    rowids = [0, 1] if config.include_notes and has_notes else [0]
-
-    renderer._place_duration_rect(config, event, days, rowcoords, rowids)
-
-    # Filter to only duration rects (lightsteelblue fill), not day box backgrounds
-    duration_rects = [r for r in renderer.rects if r[4].get("fill") == config.theme_v3.boxes.duration.fill]
-    assert duration_rects, "No duration rect was drawn"
-    return duration_rects[0][3], textrowheight  # (height, single_row_height)
+    if record:
+        renderer.details_record = DetailsRecord("weekly", [event])
+    coords = _rowcoords(config, calendar, slots=slots)
+    for slot in occupied:
+        _occupy(coords, calendar, slot)
+    coords, overflow = renderer._place_duration(config, calendar, coords, event, calendar[0])
+    return renderer, coords, overflow
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
+# ── Rows ──────────────────────────────────────────────────────────────────
 
 
-def test_duration_no_notes_single_height_when_include_notes_enabled():
-    """Duration without notes should use single-row height even with include_notes=True."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task A", "20260302", "20260304", notes=None)
-    days = ["20260302", "20260303", "20260304"]
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize("include_notes", [False, True])
+def test_the_theme_rows_decide_the_bar_and_include_notes_does_not(rows, include_notes):
+    config = _config(rows=rows, include_notes=include_notes)
+    renderer, coords, overflow = _place(config, _event())
 
-    height, textrowheight = _get_duration_rect_height(config, event, days)
-
-    assert abs(height - textrowheight) < 0.01, f"Expected single-row height {textrowheight:.2f}, got {height:.2f}"
-
-
-def test_duration_empty_notes_single_height_when_include_notes_enabled():
-    """Duration with empty-string notes should use single-row height."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task B", "20260302", "20260304", notes="")
-    days = ["20260302", "20260303", "20260304"]
-
-    height, textrowheight = _get_duration_rect_height(config, event, days)
-
-    assert abs(height - textrowheight) < 0.01, f"Expected single-row height {textrowheight:.2f}, got {height:.2f}"
+    assert not overflow
+    ((_x, _y, _w, height, _kw),) = renderer.bars()
+    style = bar_appearance(config, None, BAR_FILL).style
+    assert height == pytest.approx(min(bar_height(rows, style), rows * _slot_h(config)))
+    assert _used(coords, "20260302") == set(range(rows))
+    assert bool(renderer.texts("Sprint goal")) == (rows == 2)
 
 
-def test_duration_whitespace_notes_single_height():
-    """Duration with whitespace-only notes should use single-row height."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task C", "20260302", "20260304", notes="   ")
-    days = ["20260302", "20260303", "20260304"]
+@pytest.mark.parametrize("notes", [None, "", "   "])
+def test_a_two_row_bar_without_notes_keeps_two_rows_with_the_name_on_top(notes):
+    config = _config(rows=2)
+    renderer, coords, _overflow = _place(config, _event(notes=notes))
 
-    height, textrowheight = _get_duration_rect_height(config, event, days)
-
-    assert abs(height - textrowheight) < 0.01, f"Expected single-row height {textrowheight:.2f}, got {height:.2f}"
-
-
-def test_duration_with_notes_double_height():
-    """Duration with actual notes should use double-row height when include_notes=True."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task D", "20260302", "20260304", notes="Some note text")
-    days = ["20260302", "20260303", "20260304"]
-
-    height, textrowheight = _get_duration_rect_height(config, event, days)
-
-    assert abs(height - textrowheight * 2) < 0.01, (
-        f"Expected double-row height {textrowheight * 2:.2f}, got {height:.2f}"
-    )
+    ((_x, top, _w, height, _kw),) = renderer.bars()
+    (name,) = renderer.texts("Build")
+    assert _used(coords, "20260302") == {0, 1}
+    assert name["y"] < top + height / 2.0
+    assert not [d for d in renderer.text_draws if d.get("css_class") == "ec-event-notes"]
 
 
-def test_duration_with_notes_include_notes_disabled_single_height():
-    """Duration with notes but include_notes=False should use single-row height."""
-    config = _base_config(include_notes=False)
-    event = _make_event("Task E", "20260302", "20260304", notes="Some note text")
-    days = ["20260302", "20260303", "20260304"]
+def test_the_name_sits_above_the_notes():
+    renderer, _coords, _overflow = _place(_config(rows=2), _event())
 
-    height, textrowheight = _get_duration_rect_height(config, event, days)
-
-    assert abs(height - textrowheight) < 0.01, f"Expected single-row height {textrowheight:.2f}, got {height:.2f}"
+    (name,), (notes,) = renderer.texts("Build"), renderer.texts("Sprint goal")
+    assert name["y"] < notes["y"]
 
 
-def test_place_duration_no_notes_marks_one_row():
-    """_place_duration marks only one row used when event has no notes."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task F", "20260302", "20260304", notes=None)
-    days = ["20260302", "20260303", "20260304"]
+def test_two_rows_need_two_free_rows_together_and_never_cover_another_bar():
+    """Regression: a two-row bar must not use the row above a free one that is taken."""
+    config = _config(rows=2)
+    renderer, coords, overflow = _place(config, _event(), occupied=[0])
 
+    assert not overflow
+    assert _used(coords, "20260302") == {0, 1, 2}
+    ((_x, top, _w, height, _kw),) = renderer.bars()
+    assert top >= coords["20260302"][1][1] - 1e-6
+    assert top + height <= coords["20260302"][3][1] + 1e-6
+
+
+def test_the_pair_must_be_free_on_every_day_of_the_activity():
+    config = _config(rows=2)
     renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
+    days = _days("20260302", "20260304")
+    coords = _rowcoords(config, days)
+    _occupy(coords, ["20260304"], 1)
 
-    rowcoords, had_overflow = renderer._place_duration(config, days, rowcoords, event, days[0])
+    coords, _overflow = renderer._place_duration(config, days, coords, _event(), days[0])
 
-    assert not had_overflow
-    # Only row 0 should be used; row 1 should remain free on all days
-    for day in days:
-        _, _, _, _, _, _, _, _, used0 = rowcoords[day][0]
-        _, _, _, _, _, _, _, _, used1 = rowcoords[day][1]
-        assert used0, f"Row 0 should be marked used on {day}"
-        assert not used1, f"Row 1 should remain free on {day} when event has no notes"
+    assert _used(coords, "20260302") == {2, 3}
 
 
-def test_place_duration_with_notes_marks_two_rows():
-    """_place_duration marks two rows used when event has notes."""
-    config = _base_config(include_notes=True)
-    event = _make_event("Task G", "20260302", "20260304", notes="Sprint notes")
-    days = ["20260302", "20260303", "20260304"]
+def test_without_two_free_rows_together_the_bar_takes_one_and_says_so():
+    config = _config(rows=2)
+    renderer, coords, overflow = _place(config, _event(), occupied=[1, 3], slots=4, record=True)
 
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-
-    rowcoords, had_overflow = renderer._place_duration(config, days, rowcoords, event, days[0])
-
-    assert not had_overflow
-    # Both rows 0 and 1 should be used on all days
-    for day in days:
-        _, _, _, _, _, _, _, _, used0 = rowcoords[day][0]
-        _, _, _, _, _, _, _, _, used1 = rowcoords[day][1]
-        assert used0, f"Row 0 should be marked used on {day}"
-        assert used1, f"Row 1 should be marked used on {day} when event has notes"
+    assert not overflow
+    assert _used(coords, "20260302") == {0, 1, 3}
+    ((_x, _y, _w, height, _kw),) = renderer.bars()
+    assert height < 2 * _slot_h(config) - 1.0
+    assert not renderer.texts("Sprint goal")
+    assert "row_fallback" in {e.kind for e in renderer.details_record.exceptions}
 
 
-def test_duration_with_notes_renders_notes_text_on_bar():
-    """
-    When a duration event has notes and include_notes=True, the notes text
-    must be drawn on the bar in addition to the task name.
+def test_with_no_free_row_the_activity_overflows():
+    renderer, _coords, overflow = _place(_config(), _event(), occupied=[0, 1], slots=2)
 
-    Previously the bar was doubled in height but the notes line was never
-    rendered, leaving the lower half of the bar empty.
-    """
-    config = _base_config(include_notes=True)
-    event = _make_event("Sprint 10", "20260302", "20260304", notes="Sprint goal: auth module")
-    days = ["20260302", "20260303", "20260304"]
-
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-
-    # Use rowids [0, 1] — both rows free
-    renderer._place_duration_rect(config, event, days, rowcoords, [0, 1])
-
-    # Task name must appear
-    assert any("Sprint 10" in t for t in renderer.text_calls), (
-        "Task name 'Sprint 10' was not rendered on the duration bar"
-    )
-    # Notes text must also appear
-    assert any("Sprint goal" in t for t in renderer.text_calls), (
-        "Notes text was not rendered on the duration bar even though event has notes"
-    )
+    assert overflow
+    assert not renderer.bars()
 
 
-def test_duration_with_notes_task_name_above_notes_text():
-    """
-    The task name must be rendered in the upper half of a double-height bar and
-    the notes text in the lower half.
+def test_text_a_style_rule_enlarges_takes_as_many_rows_as_it_needs():
+    config = _config(style_rules=[{"name": "big", "apply_to": "text:event_name", "select": {}, "style": {"size": 20}}])
+    renderer, coords, _overflow = _place(config, _event())
 
-    In SVG coordinates (Y increases downward) the task name must have a smaller
-    Y value than the notes — i.e. name_ty < notes_ty.
-
-    Previously the coordinates were swapped: the task name was drawn at the
-    lower row's Y (visually below) and the notes at the upper row's Y (above),
-    making notes appear above the event name.
-    """
-    config = _base_config(include_notes=True)
-    event = _make_event("Sprint 10", "20260302", "20260304", notes="Sprint goal: auth module")
-    days = ["20260302", "20260303", "20260304"]
-
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-
-    # _make_rowcoords mirrors production SVG layout: row 0 has the smallest Y
-    # (topmost on screen), row 1 has a larger Y (below row 0).
-    renderer._place_duration_rect(config, event, days, rowcoords, [0, 1])
-
-    # Find the Y positions of the task name call and the notes call
-    name_events = [(y, fs) for _, y, txt, fs in renderer.text_events if "Sprint 10" in txt]
-    notes_events = [(y, fs) for _, y, txt, fs in renderer.text_events if "Sprint goal" in txt]
-
-    assert name_events, "Task name text was not rendered"
-    assert notes_events, "Notes text was not rendered"
-
-    name_y = name_events[0][0]
-    notes_y = notes_events[0][0]
-
-    # In SVG space (Y increases downward) the topmost row has the SMALLER Y
-    # value.  The task name must be drawn at the upper row (smaller Y) and
-    # notes at the lower row (larger Y) so the name appears above the notes.
-    assert name_y < notes_y, (
-        f"Task name Y ({name_y:.2f}) must be less than notes Y ({notes_y:.2f}) "
-        f"in SVG coordinates so the name appears above the notes on screen"
-    )
+    assert _used(coords, "20260302") == {0, 1}
+    ((_x, _y, _w, height, _kw),) = renderer.bars()
+    assert height == pytest.approx(25.0)
 
 
-def test_duration_without_notes_does_not_render_notes_text():
-    """Duration bars with no notes must not render any notes text."""
-    config = _base_config(include_notes=True)
-    event = _make_event("PI-7 Release Cycle", "20260302", "20260304", notes=None)
-    days = ["20260302", "20260303", "20260304"]
+# ── Weeks ─────────────────────────────────────────────────────────────────
 
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
+THREE_WEEKS = _days("20260302", "20260320")
 
-    renderer._place_duration_rect(config, event, days, rowcoords, [0])
 
-    # Only the task name; no second text call for notes
-    assert len(renderer.text_calls) == 1, (
-        f"Expected exactly 1 text call (task name), got {len(renderer.text_calls)}: {renderer.text_calls}"
-    )
+@pytest.mark.parametrize("rows", [1, 2])
+def test_each_week_gets_a_piece_with_the_same_content(rows):
+    config = _config(rows=rows)
+    event = _event(start="20260304", end="20260318", wbs="1.2", icon="rocket")
+    renderer, coords, _overflow = _place(config, event, calendar=THREE_WEEKS)
+
+    pieces = renderer.bars()
+    assert [x for x, *_rest in pieces] == pytest.approx([2 * DAY_W, 0.0, 0.0])
+    assert [w for _x, _y, w, _h, _kw in pieces] == pytest.approx([3 * DAY_W, 5 * DAY_W, 3 * DAY_W])
+    for value in ("Build", "1.2", "3/4", "3/18"):
+        assert len(renderer.texts(value)) == 3, value
+    assert len([i for i in renderer.icons if i["icon"] == "rocket"]) == 3
+    assert len(renderer.texts("Sprint goal")) == (3 if rows == 2 else 0)
+    # The row count and the rows are chosen once for the whole activity.
+    assert {h for *_rest, h, _kw in pieces} == {pieces[0][3]}
+    assert all(_used(coords, day) == set(range(rows)) for day in _days("20260304", "20260318"))
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ("20260304", "20260318", []),
+        ("20260220", "20260318", ["continuation_before"]),
+        ("20260304", "20260401", ["continuation_after"]),
+        ("20260220", "20260401", ["continuation_before", "continuation_after"]),
+    ],
+)
+def test_arrows_mark_only_the_ends_that_leave_the_calendar(start, end, expected):
+    renderer, _coords, _overflow = _place(_config(), _event(start=start, end=end), calendar=THREE_WEEKS)
+
+    arrows = renderer.arrows()
+    assert [role for role, _x in arrows] == expected
+    first, last = renderer.bars()[0], renderer.bars()[-1]
+    for role, x in arrows:
+        left, _y, width, *_rest = first if role == "continuation_before" else last
+        assert left <= x <= left + width
+
+
+def test_starting_on_a_hidden_day_inside_the_calendar_is_not_a_continuation():
+    """Saturday 7 March is not on a workweek calendar, but the calendar reaches before it."""
+    renderer, _coords, _overflow = _place(_config(), _event(start="20260307", end="20260312"), calendar=THREE_WEEKS)
+
+    assert not renderer.arrows()
+    assert renderer.texts("3/7")  # the real start date, not the first day shown
+
+
+def test_a_shortfall_is_reported_once_saying_how_many_pieces_have_it():
+    event = _event(name="A name far too long for a single day box piece of the bar", start="20260306", end="20260313")
+    renderer, _coords, _overflow = _place(_config(), event, calendar=THREE_WEEKS, record=True)
+
+    assert len(renderer.bars()) == 2
+    details = [e.detail for e in renderer.details_record.exceptions if e.kind == "name_truncated"]
+    assert details == ["shortened to fit its bar (1 of 2 weekly pieces)"]
+
+
+# ── Looks ─────────────────────────────────────────────────────────────────
+
+
+def test_an_activity_that_is_not_active_is_faded_whole():
+    active, _c, _o = _place(_config(), _event(icon="rocket", start="20260220"))
+    draft, _c, _o = _place(_config(), _event(icon="rocket", start="20260220", status="draft"))
+
+    for key in ("fill_opacity", "stroke_opacity"):
+        assert draft.bars()[0][4][key] == pytest.approx(active.bars()[0][4][key] * 0.55)
+    assert draft.texts("Build")[0]["fill_opacity"] == pytest.approx(0.55)
+    assert {i["opacity"] for i in draft.icons} == {0.55}
+    assert {i["opacity"] for i in active.icons} == {1.0}
+
+
+@pytest.mark.parametrize(("own", "shared", "expected"), [(None, 3.0, 3.0), (2.0, 3.0, 2.0), (0.0, 3.0, 0.0)])
+def test_weekly_corners_follow_the_view_then_the_bar_box(own, shared, expected):
+    config = _config(boxes={"duration": {"fill": BAR_FILL, "corner_radius": shared}})
+    update_theme(config, weekly={"bar_corner_radius": own})
+    renderer, _coords, _overflow = _place(config, _event())
+
+    assert renderer.bars()[0][4]["rx"] == expected
+
+
+def test_the_default_theme_rounds_weekly_corners_only():
+    theme = load_theme("default")
+    assert (theme.weekly.bar_corner_radius, theme.boxes.duration.corner_radius) == (2.0, 0.0)
 
 
 def _style_text(config, *, name: tuple[str, str], notes: tuple[str, str]) -> None:
@@ -334,131 +315,33 @@ def _style_text(config, *, name: tuple[str, str], notes: tuple[str, str]) -> Non
 
 def test_duration_with_notes_uses_duration_specific_fonts_and_colors():
     """Duration name/notes take the text:event_name / text:event_notes tokens."""
-    config = _base_config(include_notes=True)
+    config = _config(rows=2)
     _style_text(config, name=("RobotoCondensed-Bold", "darkgreen"), notes=("JuliaMono-RegularItalic", "red"))
-    event = _make_event("Sprint 10", "20260302", "20260304", notes="Sprint goal: auth module")
-    days = ["20260302", "20260303", "20260304"]
+    renderer, _coords, _overflow = _place(config, _event())
 
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-    renderer._place_duration_rect(config, event, days, rowcoords, [0, 1])
-
-    name_draw = next((d for d in renderer.text_draws if "Sprint 10" in d["text"]), None)
-    notes_draw = next((d for d in renderer.text_draws if "Sprint goal" in d["text"]), None)
-
-    assert name_draw is not None, "Duration name text was not rendered"
-    assert notes_draw is not None, "Duration notes text was not rendered"
-    assert name_draw["font_name"] == "RobotoCondensed-Bold"
-    assert name_draw["fill"] == "darkgreen"
-    assert notes_draw["font_name"] == "JuliaMono-RegularItalic"
-    assert notes_draw["fill"] == "red"
+    (name,), (notes,) = renderer.texts("Build"), renderer.texts("Sprint goal")
+    assert (name["font_name"], name["fill"]) == ("RobotoCondensed-Bold", "darkgreen")
+    assert (notes["font_name"], notes["fill"]) == ("JuliaMono-RegularItalic", "red")
 
 
-def test_event_notes_use_event_notes_font_and_color():
-    """Event notes take the text:event_notes token, not text:event_name."""
-    config = _base_config(include_notes=True)
+# ── Single-day events ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("include_notes", [False, True])
+def test_event_notes_still_follow_include_notes(include_notes):
+    """Single-day notes use their own text style and the flag, whatever the bar rows say."""
+    config = _config(rows=1 if include_notes else 2, include_notes=include_notes)
     _style_text(config, name=("RobotoCondensed-Regular", "darkslategrey"), notes=("JuliaMono-RegularItalic", "red"))
     day = "20260303"
-    event = _make_event("Build API", day, day, notes="Owner: platform team")
-
+    event = _event("Build API", day, day, notes="Owner: platform team")
     renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, [day])
-    rowcoords, had_overflow = renderer._place_event_and_notes(config, rowcoords, event, day)
+
+    _rows, had_overflow = renderer._place_event_and_notes(config, _rowcoords(config, [day]), event, day)
 
     assert not had_overflow
-
-    name_draw = next((d for d in renderer.text_draws if "Build API" in d["text"]), None)
-    notes_draw = next((d for d in renderer.text_draws if "Owner: platform team" in d["text"]), None)
-
-    assert name_draw is not None, "Event name text was not rendered"
-    assert notes_draw is not None, "Event notes text was not rendered"
-    assert name_draw["font_name"] == "RobotoCondensed-Regular"
-    assert name_draw["fill"] == "darkslategrey"
-    assert notes_draw["font_name"] == "JuliaMono-RegularItalic"
-    assert notes_draw["fill"] == "red"
-
-
-def test_place_duration_with_notes_skips_pair_when_upper_row_occupied():
-    """
-    Regression test for "API Design Phase" overlaying "PI-7 Release Cycle".
-
-    When include_notes=True and an event has notes, _place_duration must not
-    select a two-row slot [rowid-1, rowid] unless BOTH rows are free on every
-    duration day.  Previously it only checked that rowid was free, letting it
-    blindly use rowid-1 even when that row was already occupied by another bar.
-
-    Setup: row 0 is already occupied (simulating a prior bar like PI-7 Release
-    Cycle).  The event-with-notes should land at rows [1, 2], not [0, 1].
-    """
-    config = _base_config(include_notes=True)
-    event = _make_event("API Design Phase", "20260304", "20260306", notes="Design notes")
-    days = ["20260304", "20260305", "20260306"]
-
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-
-    # Simulate a previously placed bar occupying row 0 on all days (PI-7 Release Cycle)
-    rowcoords = _mark_row_used(rowcoords, days, 0)
-
-    rowcoords, had_overflow = renderer._place_duration(config, days, rowcoords, event, days[0])
-
-    assert not had_overflow, "Should place without overflow when rows 1 & 2 are free"
-
-    # Row 0 should still be occupied by the prior bar, undisturbed
-    for day in days:
-        _, _, _, _, _, _, _, _, used0 = rowcoords[day][0]
-        assert used0, f"Row 0 (prior bar) should remain used on {day}"
-
-    # Rows 1 and 2 should now be consumed by the new event
-    for day in days:
-        _, _, _, _, _, _, _, _, used1 = rowcoords[day][1]
-        _, _, _, _, _, _, _, _, used2 = rowcoords[day][2]
-        assert used1, f"Row 1 should be marked used on {day}"
-        assert used2, f"Row 2 should be marked used on {day}"
-
-
-def test_place_duration_with_notes_does_not_overlap_occupied_upper_row():
-    """
-    The drawn rect for a notes-duration must not visually overlap a
-    pre-occupied row.
-
-    Row 0 is pre-occupied (simulating PI-7 Release Cycle).  When a second
-    event with notes is placed, it must select rows [1, 2].  In SVG space
-    (Y increasing downward) row 0 has the smallest Y; the renderer anchors
-    the rect at rowids[0] (row 1, the top of the [1,2] pair) and expands H
-    downward by 2× textrowheight to cover row 2 as well.  The key
-    invariant is that the rect must start strictly below row 0 so it does
-    not paint over the pre-existing bar.
-    """
-    config = _base_config(include_notes=True)
-    event = _make_event("New Bar", "20260309", "20260311", notes="Has notes")
-    days = ["20260309", "20260310", "20260311"]
-
-    renderer = _CaptureDurationRenderer()
-    rowcoords = _make_rowcoords(config, days)
-
-    # Row 0 has smallest Y (top), rows 1 and 2 sit below it.
-    row0_y = rowcoords[days[0]][0][1]
-    row1_y = rowcoords[days[0]][1][1]
-    textrowheight = round(role_text(config, "event_name").size * 1.3, 2)
-
-    rowcoords = _mark_row_used(rowcoords, days, 0)
-
-    renderer._place_duration(config, days, rowcoords, event, days[0])
-
-    duration_rects = [r for r in renderer.rects if r[4].get("fill") == config.theme_v3.boxes.duration.fill]
-    assert duration_rects, "Expected at least one duration rect to be drawn"
-
-    drawn_y = duration_rects[0][1]
-    drawn_h = duration_rects[0][3]
-
-    # The rect must start strictly below row 0 (larger Y in SVG space)
-    assert drawn_y > row0_y + 0.01, (
-        f"Bar started at or above row 0's Y ({drawn_y:.2f} vs {row0_y:.2f}), overlapping the pre-occupied row"
-    )
-    # The rect should anchor at row 1's Y (top of the [1,2] pair)
-    assert abs(drawn_y - row1_y) < 0.01, f"Bar should anchor at row 1's Y ({row1_y:.2f}), got {drawn_y:.2f}"
-    # Height should be exactly 2× textrowheight
-    assert abs(drawn_h - textrowheight * 2) < 0.01, (
-        f"Bar height should be 2× textrowheight ({textrowheight * 2:.2f}), got {drawn_h:.2f}"
-    )
+    (name,) = renderer.texts("Build API")
+    assert (name["font_name"], name["fill"]) == ("RobotoCondensed-Regular", "darkslategrey")
+    notes = renderer.texts("Owner: platform team")
+    assert bool(notes) == include_notes
+    if notes:
+        assert (notes[0]["font_name"], notes[0]["fill"]) == ("JuliaMono-RegularItalic", "red")

@@ -883,7 +883,13 @@ class WeeklyDayBox:
 class Weekly:
     #: Overrides ``durations.bar_rows`` in this view; unset follows it.
     bar_rows: BarRows | None = None
+    #: Corner rounding of weekly duration bars; unset follows ``boxes.duration.corner_radius``.
+    bar_corner_radius: float | None = None
     day_box: WeeklyDayBox = field(default_factory=WeeklyDayBox)
+
+    def __post_init__(self) -> None:
+        if self.bar_corner_radius is not None and self.bar_corner_radius < 0:
+            raise ValueError("bar_corner_radius must be >= 0")
 
 
 @dataclass
