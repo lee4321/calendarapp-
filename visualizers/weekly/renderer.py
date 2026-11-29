@@ -954,11 +954,14 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
             style_trace.emit(f"day {oneday_str}", "PATTERN", _traced)
         if style_result is not None and style_result.pattern:
             _color = style_result.pattern_color or hash_color_default
-            self._draw_svg_pattern(config, X, Y, W, H, style_result.pattern, _color, style_result.pattern_opacity)
+            if self._draw_svg_pattern(config, X, Y, W, H, style_result.pattern, _color, style_result.pattern_opacity):
+                self._note_day_pattern(
+                    style_result.pattern, _color, oneday_str, style_result.pattern_source or "style rule"
+                )
         elif config.theme_v3.weekly.day_box.hash_pattern:
-            self._draw_svg_pattern(
-                config, X, Y, W, H, config.theme_v3.weekly.day_box.hash_pattern, hash_color_default, None
-            )
+            _name = config.theme_v3.weekly.day_box.hash_pattern
+            if self._draw_svg_pattern(config, X, Y, W, H, _name, hash_color_default, None):
+                self._note_day_pattern(_name, hash_color_default, oneday_str, "theme day-box pattern")
 
         # Day number with optional month indicator
         _ts_dn = config.get_text_style("ec-day-number")
@@ -999,7 +1002,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         pattern_name: str,
         color: str | None,
         opacity: float | None = None,
-    ):
+    ) -> bool:
         """
         Draw an SVG pattern tile over the body of the day box, leaving the
         top row (day number + holiday name area) clear for readability.
@@ -1007,11 +1010,12 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         The pattern is tiled using patternUnits="userSpaceOnUse" so tile
         sizes are in document coordinates.  Opacity defaults to
         config.hash_pattern_opacity but can be overridden per-decoration.
+        Returns whether anything was drawn.
         """
         pat_id = self._ensure_svg_pattern_def(pattern_name, color, config)
         if not pat_id:
             logger.warning("SVG pattern '%s' not found in database", pattern_name)
-            return
+            return False
 
         # Reserve the top row (day number + holiday name) from pattern coverage.
         # In SVG coordinates Y increases downward and y is the top edge of the
@@ -1021,7 +1025,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         pattern_h = max(0.0, h - top_clearance)
 
         if pattern_h <= 0:
-            return
+            return False
 
         effective_opacity = opacity if opacity is not None else config.theme_v3.weekly.day_box.hash_pattern_opacity
         self._draw_rect(
@@ -1035,6 +1039,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
             rx=5,
             css_class="ec-pattern-fill",
         )
+        return True
 
     def _place_event_text(
         self,

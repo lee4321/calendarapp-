@@ -70,7 +70,7 @@ and lists everything they did:
 |---|---|
 | Events | Every event the run was given, one row each, in the columns `details.markdown.columns` names: any `events` table column, plus what the chart assigned it (see below) |
 | Color Key | Every color the chart handed out: a swatch, the color, what it was assigned to, where it came from (a style rule, a color rule, a group palette, the event's own color ...) and how many events carry it |
-| Icons & Symbols | Every file in `icons/`: the icon or mark, its name and color, the role it plays (milestone, duration start, continuation, holiday, overflow ...) and what it means |
+| Icons & Symbols | Every file in `icons/`: the icon or mark, its name and color, the role it plays (milestone, duration start, continuation, holiday, overflow ...) and what it means. Patterns tiled across individual days (weekly, mini, mini-icon, candybar) are listed too, as a full-strength swatch with the style rules that applied them and the number of days |
 | Exceptions | Everything the chart could not show faithfully: items that did not fit their day, bars clipped at the range edge, events moved off a hidden weekend, dependencies drawn on another page, labels with no room, lanes past the page, items no swimlane took, icons a day cell had no corner for, names shortened to fit |
 | Holidays & Special Days | The holidays and company special days on the days the chart shows, one row per name, government holidays with their country code |
 

@@ -12,7 +12,6 @@ applied to individual day cells. The DayStyle dataclass captures all
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from dataclasses import dataclass, field
 from datetime import date
@@ -44,6 +43,8 @@ class HashDecoration:
     pattern: str
     color: str | None = None
     opacity: float | None = None
+    #: The style rule that asked for it.
+    source: str = "style rule"
 
 
 #: Rank each icon source carries into the corner ordering. Higher ranks take
@@ -89,7 +90,6 @@ class DayStyle:
     # Cell background
     shade_color: str | None = None  # Background fill color
     shade_opacity: float = 0.3
-    hash_pattern: int = 0  # Diagonal fill pattern (1-15)
 
     # Box / border
     boxed: bool = False  # Draw border around day number
@@ -147,8 +147,6 @@ class DayStyle:
                 style_trace.emit(
                     subject, "PATTERN", f"{dec.pattern!r} color={dec.color} opacity={dec.opacity} (from style rule)"
                 )
-        elif self.hash_pattern > 0:
-            style_trace.emit(subject, "PATTERN", f"legacy hash {self.hash_pattern}")
         else:
             style_trace.emit(subject, "PATTERN", "none")
 
@@ -314,8 +312,7 @@ class DayStyleResolver:
             )
 
     def _apply_special_days(self, style: DayStyle, special_days: list[dict]) -> None:
-        """Apply baseline company-special-day styling — fallback shade,
-        pattern, icon.
+        """Apply baseline company-special-day styling — fallback shade, icon.
 
         Cell shade for ``colors.company_holiday`` is now driven by a
         synthesized ``box:day`` rule (Open Issue §2 resolution); this
@@ -327,11 +324,6 @@ class DayStyleResolver:
                 fill, opacity, _ = style_for(frozenset({"company_holiday"}), self._config.theme_v3.holidays)
                 if fill:
                     style.shade_color, style.shade_opacity = fill, opacity
-
-            pattern = sd.get("pattern", 0)
-            if pattern:
-                with contextlib.suppress(ValueError, TypeError):
-                    style.hash_pattern = int(pattern)
 
             style.add_icon(sd.get("icon"), ICON_RANK_SPECIAL_DAY, holiday=sd.get("name"))
 
@@ -432,6 +424,7 @@ class DayStyleResolver:
                     pattern=style_result.pattern,
                     color=style_result.pattern_color,
                     opacity=style_result.pattern_opacity,
+                    source=style_result.pattern_source or "style rule",
                 )
             ]
 

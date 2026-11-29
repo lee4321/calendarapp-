@@ -202,7 +202,7 @@ class MiniCalendarRenderer(BaseSVGRenderer):
             events_by_day,
         )
 
-        # Pass 3a: day-cell backgrounds (shade, SVG patterns, hash, grid lines)
+        # Pass 3a: day-cell backgrounds (shade, SVG patterns, grid lines)
         for x, y, w, h, _day_num, style in cell_render_state:
             self._draw_day_cell_background(config, x, y, w, h, style)
 
@@ -412,8 +412,7 @@ class MiniCalendarRenderer(BaseSVGRenderer):
         Order (back to front):
         1. Background shade
         2. SVG pattern decorations
-        3. Legacy hash pattern
-        4. Grid line (if enabled)
+        3. Grid line (if enabled)
         """
 
         style.trace_drawn(self._details_visualizer())
@@ -441,13 +440,11 @@ class MiniCalendarRenderer(BaseSVGRenderer):
                 dec.pattern,
                 dec.color,
                 dec.opacity,
+                daykey=style.daykey,
+                source=dec.source,
             )
 
-        # 3. Legacy hash pattern
-        if style.hash_pattern > 0:
-            self._draw_mini_hash_lines(config, x, y, w, h)
-
-        # 4. Grid lines
+        # 3. Grid lines
         if config.theme_v3.mini_calendar.grid_lines:
             grid = self._grid_line_style(config)
             inset = grid.width / 2
@@ -747,34 +744,6 @@ class MiniCalendarRenderer(BaseSVGRenderer):
                     details_role="holiday" if icon.event is None else None,
                 )
 
-    def _draw_mini_hash_lines(
-        self,
-        config: CalendarConfig,
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-    ) -> None:
-        """Draw simplified hash pattern lines for small cells."""
-        divisions = 5
-        lines: list[tuple[float, float, float, float]] = []
-        for i in range(divisions + 1):
-            frac = i / divisions
-            # Diagonal lines (top-left to bottom-right) in SVG coordinates (Y-down)
-            lines.append((x, y + h * (1 - frac), x + w * frac, y + h))
-            lines.append((x + w * frac, y, x + w, y + h * (1 - frac)))
-
-        if lines:
-            _hash_style = config.get_line_style("ec-hash-line")
-            self._draw_lines(
-                lines,
-                stroke=_hash_style.color,
-                stroke_width=_hash_style.width,
-                stroke_opacity=_hash_style.opacity,
-                stroke_dasharray=_hash_style.dasharray or None,
-                css_class="ec-hash-line",
-            )
-
     def _format_day_number(self, day_num: int, config: CalendarConfig) -> str:
         """Format a mini SVG day number with the theme's glyph substitutions, if any."""
         glyphs = self._glyphs.day_number
@@ -804,6 +773,9 @@ class MiniCalendarRenderer(BaseSVGRenderer):
         pattern_name: str,
         color: str | None,
         opacity: float | None = None,
+        *,
+        daykey: str = "",
+        source: str = "style rule",
     ) -> None:
         """Draw an SVG pattern across the full mini day cell."""
         pat_id = self._ensure_svg_pattern_def(pattern_name, color, config)
@@ -822,6 +794,7 @@ class MiniCalendarRenderer(BaseSVGRenderer):
             stroke="none",
             css_class="ec-pattern-fill",
         )
+        self._note_day_pattern(pattern_name, color, daykey, source)
 
     # =========================================================================
     # Duration bars

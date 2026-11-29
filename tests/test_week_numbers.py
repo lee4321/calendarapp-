@@ -29,9 +29,6 @@ class _CaptureRenderer(WeeklyCalendarRenderer):
     def _draw_rect(self, *args, **kwargs):
         pass
 
-    def _draw_hash_lines(self, *args, **kwargs):
-        pass
-
 
 def _base_config():
     config = create_calendar_config()

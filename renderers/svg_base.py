@@ -1383,6 +1383,11 @@ class BaseSVGRenderer(ABC):
         if record is not None:
             self._record_use(record, mark(kind, str(color) if color else None, role))
 
+    def _note_day_pattern(self, name: str, color: str | None, daykey: str, source: str) -> None:
+        record = self._details
+        if record is not None and daykey:
+            record.add_day_pattern(name, color, daykey, source)
+
     def _note_drawn(self, event: Any, drawn: str = DRAWN_YES) -> None:
         """Record that *event* was drawn (or only partly, or not at all)."""
         note = self._details_note(event)
@@ -1438,7 +1443,14 @@ class BaseSVGRenderer(ABC):
 
         from renderers.run_details import write_run_details
 
-        write_run_details(record, config, db, run_paths, resolve_markup=self._resolve_icon_svg)
+        write_run_details(
+            record,
+            config,
+            db,
+            run_paths,
+            resolve_markup=self._resolve_icon_svg,
+            resolve_pattern=self._pattern_svg_cache.get,
+        )
 
     @staticmethod
     def _icon_baseline(center_y: float, size: float) -> float:

@@ -18,6 +18,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from renderers.details_record import MARK_PREFIX, IconUse
+from renderers.svg_patterns import pattern_def_xml
 from shared.run_paths import slugify
 
 if TYPE_CHECKING:
@@ -130,11 +131,29 @@ def mark_file_svg(kind: str, color: str | None, size: float) -> str:
     return _document(size, body)
 
 
+def pattern_file_svg(markup: str, color: str | None, size: float) -> str:
+    """A day pattern as a standalone *size* × *size* swatch.
+
+    Painted at full strength on white, whatever opacity the chart used:
+    a swatch this small has to stay legible, in dark mode too.  The tile
+    is shrunk to fit so the swatch shows at least one whole repeat.
+    """
+    s = _size_text(size)
+    paint = escape(color, quote=True) if color else None
+    body = (
+        f"<defs>{pattern_def_xml('swatch', markup, paint, size)}</defs>"
+        f'<rect width="{s}" height="{s}" fill="#ffffff"/>'
+        f'<rect width="{s}" height="{s}" fill="url(#swatch)"/>'
+    )
+    return _document(size, body)
+
+
 def export_icons(
     uses: Iterable[IconUse],
     run_paths: RunPaths,
     size: float,
     resolve_markup: Callable[[str], str | None] | None,
+    resolve_pattern: Callable[[str], str | None] | None = None,
 ) -> dict[IconUse, str]:
     """Write every icon file; returns each use's path relative to the run folder.
 
@@ -146,7 +165,12 @@ def export_icons(
     for use in uses:
         filename = icon_filename(use)
         if filename not in written:
-            if use.icon.startswith(MARK_PREFIX):
+            if use.is_pattern:
+                markup = resolve_pattern(use.label) if resolve_pattern is not None else None
+                if not markup:
+                    continue
+                content = pattern_file_svg(markup, use.color, size)
+            elif use.icon.startswith(MARK_PREFIX):
                 content = mark_file_svg(use.icon[len(MARK_PREFIX) :], use.color, size)
             else:
                 markup = resolve_markup(use.icon) if resolve_markup is not None else None
