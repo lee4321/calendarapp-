@@ -75,6 +75,8 @@ class StyleResult:
     fill_opacity: float | None = None
     # Pattern (day_box)
     pattern: str | None = None
+    # Name of the rule whose pattern won — what the details document calls it.
+    pattern_source: str | None = None
     pattern_color: str | None = None
     pattern_opacity: float | None = None
     # Stroke
@@ -226,7 +228,7 @@ class StyleResult:
         """Flat ``{field: value}`` of every field that is set (for the style trace)."""
         flat: dict[str, Any] = {}
         for key, value in asdict(self).items():
-            if key in ("fill_source", "text") or value is None:
+            if key in ("fill_source", "pattern_source", "text") or value is None:
                 continue
             flat[key] = value
         for element, ts in self.text.items():
@@ -245,6 +247,7 @@ class StyleResult:
             self.fill_opacity = other.fill_opacity
         if other.pattern is not None:
             self.pattern = other.pattern
+            self.pattern_source = other.pattern_source
         if other.pattern_color is not None:
             self.pattern_color = other.pattern_color
         if other.pattern_opacity is not None:
@@ -607,6 +610,8 @@ def _rule_result(rule: dict) -> StyleResult:
     sr = _build_style_result(rule.get("style") or {})
     if sr.fill_color is not None:
         sr.fill_source = str(rule.get("name") or "style rule")
+    if sr.pattern is not None:
+        sr.pattern_source = str(rule.get("name") or "style rule")
     return sr
 
 

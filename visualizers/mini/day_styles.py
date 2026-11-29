@@ -44,6 +44,8 @@ class HashDecoration:
     pattern: str
     color: str | None = None
     opacity: float | None = None
+    #: The style rule that asked for it.
+    source: str = "style rule"
 
 
 #: Rank each icon source carries into the corner ordering. Higher ranks take
@@ -432,6 +434,7 @@ class DayStyleResolver:
                     pattern=style_result.pattern,
                     color=style_result.pattern_color,
                     opacity=style_result.pattern_opacity,
+                    source=style_result.pattern_source or "style rule",
                 )
             ]
 

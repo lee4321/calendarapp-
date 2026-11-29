@@ -82,6 +82,8 @@ class MiniIconRenderer(MiniCalendarRenderer):
                 dec.pattern,
                 dec.color,
                 dec.opacity,
+                daykey=style.daykey,
+                source=dec.source,
             )
 
         # 3. Legacy hash pattern

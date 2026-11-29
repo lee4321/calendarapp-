@@ -473,7 +473,7 @@ def _symbols_section(
     lines = _heading(config, "symbols_section_text", "Icons & Symbols")
     uses = document_icon_uses(record, config, holiday_rows)
     if not uses:
-        return [*lines, "<p>No icons were drawn.</p>"]
+        return [*lines, "<p>No icons or day patterns were drawn.</p>"]
     meanings = {symbol.icon: symbol.meaning for symbol in record.symbols}
     used_by: dict[IconUse, int] = {}
     for note in record.events:
@@ -489,13 +489,25 @@ def _symbols_section(
         [
             links.ref(use),
             f"<code>{escape_cell(use.label)}</code>" + (f" <code>{escape_cell(use.color)}</code>" if use.color else ""),
-            escape_cell(use.role),
-            escape_cell(meanings.get(use) or ROLE_MEANINGS.get(use.role) or use.role.replace("_", " ").capitalize()),
-            str(used_by.get(use, 0) or ""),
+            escape_cell(use.role.replace("_", " ") if use.is_pattern else use.role),
+            escape_cell(_symbol_meaning(record, use, meanings)),
+            _days_text(record, use) if use.is_pattern else str(used_by.get(use, 0) or ""),
         ]
         for use in uses
     ]
     return [*lines, *table(columns, rows)]
+
+
+def _symbol_meaning(record: DetailsRecord, use: IconUse, meanings: dict[IconUse, str]) -> str:
+    """What *use* means; a day pattern names the rules that applied it."""
+    if use.is_pattern:
+        return ", ".join(record.day_patterns[use].sources)
+    return meanings.get(use) or ROLE_MEANINGS.get(use.role) or use.role.replace("_", " ").capitalize()
+
+
+def _days_text(record: DetailsRecord, use: IconUse) -> str:
+    count = len(record.day_patterns[use].daykeys)
+    return f"{count} day" if count == 1 else f"{count} days"
 
 
 def _exceptions_section(

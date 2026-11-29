@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import xml.etree.ElementTree as ET
 from datetime import datetime
 
 import pytest
@@ -28,6 +29,7 @@ from renderers.event_csv import RENDER_COLUMNS, build_event_csv
 from renderers.html_details import build_html, escape_cell
 from renderers.icon_export import export_icons, icon_filename
 from renderers.run_details import write_run_details
+from shared.rule_engine import DayContext, StyleEngine
 from shared.run_paths import RunPaths
 
 _ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'
@@ -255,3 +257,33 @@ def test_gantt_columns_paste_into_details_columns():
 def test_csv_columns_string_must_be_exportdata():
     with pytest.raises(ThemeError, match="exportdata"):
         load_theme(_theme_with_details({"csv": {"columns": "everything"}}))
+
+
+def test_day_patterns_are_listed_in_icons_and_symbols(tmp_path):
+    record = _record()
+    record.add_day_pattern("doubleX", "tomato", "20260119", "hash holiday")
+    record.add_day_pattern("doubleX", "tomato", "20260119", "hash holiday")
+    record.add_day_pattern("doubleX", "tomato", "20260120", "hash urgent")
+    config = _config()
+    paths = RunPaths.for_output("run.svg", root=tmp_path)
+    uses = [use for use in record.all_icon_uses() if use.is_pattern]
+    tile = '<svg viewBox="0 0 40 40"><path d="M0 0h40v4H0z" fill="#000000"/></svg>'
+    icon_paths = export_icons(uses, paths, 16, None, {"doubleX": tile}.get)
+
+    swatch = (paths.folder / icon_paths[uses[0]]).read_text(encoding="utf-8")
+    ET.fromstring(swatch)
+    assert 'fill="url(#swatch)"' in swatch and "tomato" in swatch
+
+    text = build_html(record, config, paths, [], icon_paths)
+    row = next(line for line in text.splitlines() if "<code>doubleX</code>" in line)
+    assert icon_paths[uses[0]] in row
+    assert "day pattern" in row and "hash holiday, hash urgent" in row and "2 days" in row
+
+
+def test_a_day_pattern_is_named_by_the_rule_that_won_it():
+    rules = [
+        {"name": name, "apply_to": "day_box", "select": {"nonworkday": True}, "style": {"pattern": name}}
+        for name in ("first", "second")
+    ]
+    result = StyleEngine(rules).evaluate_day(DayContext(date="20260119", nonworkday=True))
+    assert (result.pattern, result.pattern_source) == ("second", "second")

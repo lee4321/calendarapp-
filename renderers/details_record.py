@@ -131,6 +131,13 @@ DRAWN_NO = "no"
 #: Prefix of a mark: something drawn as geometry rather than a DB icon.
 MARK_PREFIX = "mark-"
 
+#: Prefix of a day pattern's swatch: ``pattern:<name>``.  No DB icon name
+#: carries a colon, so the two cannot collide.
+PATTERN_PREFIX = "pattern:"
+
+#: The role of a pattern tiled across a day.
+ROLE_DAY_PATTERN = "day_pattern"
+
 #: Mark kinds the icon exporter knows how to draw.
 MARK_KINDS: frozenset[str] = frozenset({"swatch", "bar", "flag", "diamond", "bracket", "dot", "fill"})
 
@@ -156,8 +163,14 @@ class IconUse:
         return self.icon.startswith(MARK_PREFIX)
 
     @property
+    def is_pattern(self) -> bool:
+        return self.icon.startswith(PATTERN_PREFIX)
+
+    @property
     def label(self) -> str:
-        """The name a reader sees: the icon name, or the mark kind."""
+        """The name a reader sees: the icon name, the mark kind, or the pattern name."""
+        if self.is_pattern:
+            return self.icon[len(PATTERN_PREFIX) :]
         return self.icon[len(MARK_PREFIX) :] if self.is_mark else self.icon
 
 
@@ -219,6 +232,7 @@ ROLE_MEANINGS: dict[str, str] = {
     "dot": "Event marker",
     "snapped": "Moved to the next working day",
     "symbol": "Symbol",
+    ROLE_DAY_PATTERN: "Day pattern",
 }
 
 
@@ -353,6 +367,15 @@ class SymbolEntry:
     meaning: str
 
 
+@dataclass
+class DayPatternEntry:
+    """One pattern, in one color, and the days it was tiled across."""
+
+    icon: IconUse
+    sources: list[str] = field(default_factory=list)
+    daykeys: set[str] = field(default_factory=set)
+
+
 @dataclass(frozen=True)
 class DetailsException:
     """One thing the render could not show faithfully."""
@@ -387,6 +410,7 @@ class DetailsRecord:
         self.colors: list[ColorEntry] = []
         self.symbols: list[SymbolEntry] = []
         self.unowned_icons: list[IconUse] = []
+        self.day_patterns: dict[IconUse, DayPatternEntry] = {}
         self.holiday_icons: dict[str, list[IconUse]] = {}
         self.exceptions: list[DetailsException] = []
         self.visible_daykeys: list[str] = []
@@ -474,7 +498,17 @@ class DetailsRecord:
             seen.setdefault(use, None)
         for entry in self.colors:
             seen.setdefault(mark("swatch", entry.color), None)
+        for use in self.day_patterns:
+            seen.setdefault(use, None)
         return list(seen)
+
+    def add_day_pattern(self, name: str, color: str | None, daykey: str, source: str) -> None:
+        """Record that pattern *name* was tiled across *daykey* because of *source*."""
+        use = IconUse(f"{PATTERN_PREFIX}{name}", str(color) if color else None, ROLE_DAY_PATTERN)
+        entry = self.day_patterns.setdefault(use, DayPatternEntry(use))
+        entry.daykeys.add(str(daykey))
+        if source and source not in entry.sources:
+            entry.sources.append(source)
 
     # ── Colors and symbols ───────────────────────────────────────────────
 

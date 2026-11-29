@@ -441,6 +441,8 @@ class MiniCalendarRenderer(BaseSVGRenderer):
                 dec.pattern,
                 dec.color,
                 dec.opacity,
+                daykey=style.daykey,
+                source=dec.source,
             )
 
         # 3. Legacy hash pattern
@@ -804,6 +806,9 @@ class MiniCalendarRenderer(BaseSVGRenderer):
         pattern_name: str,
         color: str | None,
         opacity: float | None = None,
+        *,
+        daykey: str = "",
+        source: str = "style rule",
     ) -> None:
         """Draw an SVG pattern across the full mini day cell."""
         pat_id = self._ensure_svg_pattern_def(pattern_name, color, config)
@@ -822,6 +827,7 @@ class MiniCalendarRenderer(BaseSVGRenderer):
             stroke="none",
             css_class="ec-pattern-fill",
         )
+        self._note_day_pattern(pattern_name, color, daykey, source)
 
     # =========================================================================
     # Duration bars

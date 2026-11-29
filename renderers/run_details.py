@@ -63,6 +63,7 @@ def write_run_details(
     run_paths: RunPaths,
     resolve_markup: Callable[[str], str | None] | None = None,
     generated: datetime | None = None,
+    resolve_pattern: Callable[[str], str | None] | None = None,
 ) -> list[Path]:
     """Write every enabled output for one run; returns the files written."""
     want_markdown = bool(config.theme_v3.details.markdown.enable)
@@ -79,7 +80,8 @@ def write_run_details(
     icon_paths: dict[IconUse, str] = {}
     if want_icons:
         size = float(config.theme_v3.details.icons.size or DEFAULT_ICON_SIZE)
-        icon_paths = export_icons(document_icon_uses(record, config, holiday_rows), run_paths, size, resolve_markup)
+        uses = document_icon_uses(record, config, holiday_rows)
+        icon_paths = export_icons(uses, run_paths, size, resolve_markup, resolve_pattern)
         written.extend(run_paths.folder / path for path in sorted(set(icon_paths.values())))
 
     if want_markdown:
