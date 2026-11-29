@@ -1566,7 +1566,7 @@ If your export has no predecessor data, no arrows are drawn and nothing else cha
 | Element | Drawn from | Notes |
 |---|---|---|
 | Duration bar | `start_date` → `end_date` | Single-day events are one column wide |
-| Progress line | `percent_complete` | Measured against the **working-day** span, so it lines up with the drawn bar; black by default |
+| Progress line | `percent_complete` | Measured against the **working-day** span, so it lines up with the drawn bar; a bar continuing across pages carries one unbroken line, each page showing its share; black by default |
 | Float bars | `earliest_start_date`, `latest_start_date`, `earliest_end_date`, `latest_end_date` | Same color as the bar at reduced opacity; omitted entirely when the dates are absent |
 | Rollup bracket | `rollup` rows | A downward-facing bracket over the row's own dates; no progress line or float bars. Omitted when the row has no dates — children are never consulted |
 | Milestone | `milestone` rows | A filled diamond anchored on `end_date` |

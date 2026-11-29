@@ -314,3 +314,74 @@ def test_a_weekend_event_between_two_pages_opens_the_second(tmp_path):
     (bar,) = renderer.of_class(renderer.rects, "ec-duration-bar")
     assert bar["x"] == pytest.approx(renderer.chart_x), "in June's first column"
     assert _reported(renderer, "Saturday") == ["snapped_event"]
+
+
+# ── Marks and progress across a page break ────────────────────────────────
+
+
+def _may_and_june(tmp_path, *events):
+    """A page each: May's 21 working days, then June's 22."""
+    renderer = render(
+        list(events),
+        start="20260501",
+        end="20260630",
+        outputfile=str(tmp_path / "chart.svg"),
+        gantt_min_day_width=18.0,
+        gantt_top_time_bands=[{"label": "Month", "unit": "month"}],
+        gantt_bottom_time_bands=[],
+    )
+    assert renderer._extra_page_count == 1
+    return renderer
+
+
+def _milestones(renderer):
+    return renderer.of_class(renderer.icons, "ec-milestone-marker")
+
+
+def _deadlines(renderer):
+    glyph = renderer.config.theme_v3.gantt.marks.deadline
+    return [i for i in renderer.of_class(renderer.icons, "ec-event-icon") if i["icon"] == glyph]
+
+
+# May 16 falls inside May's page; May 30 falls between the two pages.
+@pytest.mark.parametrize(("saturday", "days", "column"), [("20260516", 21, 11), ("20260530", 22, 0)])
+def test_a_weekend_milestone_takes_the_next_working_day_on_either_page(tmp_path, saturday, days, column):
+    renderer = _may_and_june(tmp_path, task(Task_Name="Gate", Start=saturday, End=saturday, Milestone=1))
+
+    (mark,) = _milestones(renderer)
+    assert mark["x"] == pytest.approx(renderer.chart_x + (column + 0.5) * renderer.chart_w / days)
+
+
+@pytest.mark.parametrize(("saturday", "days", "column"), [("20260516", 21, 11), ("20260530", 22, 0)])
+def test_a_weekend_deadline_takes_the_next_working_day_on_either_page(tmp_path, saturday, days, column):
+    renderer = _may_and_june(tmp_path, task(Start="20260511", End="20260514", Deadline=saturday))
+
+    (mark,) = _deadlines(renderer)
+    assert mark["x"] == pytest.approx(renderer.chart_x + (column + 0.5) * renderer.chart_w / days)
+
+
+@pytest.mark.parametrize("day", ["20260425", "20260704"])
+def test_marks_outside_the_range_are_still_left_off(tmp_path, day):
+    renderer = _may_and_june(
+        tmp_path,
+        task(Task_Name="Gate", Start=day, End=day, Milestone=1),
+        task(Start="20260511", End="20260514", Deadline=day),
+    )
+
+    assert _milestones(renderer) == []
+    assert _deadlines(renderer) == []
+
+
+@pytest.mark.parametrize(
+    ("done", "working_days_per_page"),
+    [(0.25, [10.75]), (0.5, [21, 0.5]), (0.75, [21, 11.25]), (1.0, [21, 22])],
+)
+def test_progress_runs_along_the_whole_bar_across_pages(tmp_path, done, working_days_per_page):
+    renderer = _may_and_june(tmp_path, task(Start="20260501", End="20260630", Percent_Complete=done))
+
+    lines = renderer.of_class(renderer.lines, "ec-progress-line")
+    widths = [renderer.chart_w / 21, renderer.chart_w / 22]
+    assert [line["x2"] - line["x1"] for line in lines] == pytest.approx(
+        [days * width for days, width in zip(working_days_per_page, widths, strict=False)]
+    )
+    assert all(line["x1"] == pytest.approx(renderer.chart_x) for line in lines)
