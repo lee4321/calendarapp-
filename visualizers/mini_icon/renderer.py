@@ -55,7 +55,7 @@ class MiniIconRenderer(MiniCalendarRenderer):
     ) -> None:
         """Draw the layers that belong *under* duration bars.
 
-        Order (back to front): shade → SVG patterns → legacy hash → grid line.
+        Order (back to front): shade → SVG patterns → grid line.
         """
 
         style.trace_drawn(self._details_visualizer())
@@ -86,11 +86,7 @@ class MiniIconRenderer(MiniCalendarRenderer):
                 source=dec.source,
             )
 
-        # 3. Legacy hash pattern
-        if style.hash_pattern > 0:
-            self._draw_mini_hash_lines(config, x, y, w, h)
-
-        # 4. Grid lines
+        # 3. Grid lines
         if config.theme_v3.mini_calendar.grid_lines:
             grid = self._grid_line_style(config)
             inset = grid.width / 2

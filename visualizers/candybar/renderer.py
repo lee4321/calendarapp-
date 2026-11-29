@@ -2,7 +2,7 @@
 SVG renderer for the candybar (vertical year-strip) visualization.
 
 Subclasses :class:`MiniCalendarRenderer` so it inherits the full day-cell
-decoration engine — background shade, SVG patterns, legacy hash, milestone
+decoration engine — background shade, SVG patterns, milestone
 circles, and the number-or-icon foreground driven by ``DayStyleResolver`` and
 theme ``style_rules`` / ``box:day`` rules (the same rules mini-icon uses).
 
