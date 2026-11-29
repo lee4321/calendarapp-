@@ -1,7 +1,8 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phases 1–6 are built. Weekly, blockplan, timeline and
-compactplan draw the standard bar; gantt does not yet.
+Status: **approved**. Phases 1–6 are built: weekly, blockplan, timeline and
+compactplan draw the standard bar. Gantt was dropped from scope (section 1).
+Phase 8 remains.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -18,16 +19,17 @@ visible and legible. One shared mechanism draws multi-day activities in:
 | timeline | horizontal and vertical |
 | blockplan | horizontal |
 | compactplan | horizontal |
-| gantt | horizontal |
 
 Not included: PIT (it has no duration bars and keeps skipping multi-day
 events), excelblockplan, mini, mini-icon, candybar and text-mini.
 
 Candybar counts as one of the mini views.
 
-**Gantt progress line.** It moves from the vertical middle of the bar to its
-bottom edge, inside the bar, so it does not cross the bar's content. Its style
-and its measure (working days) do not change.
+**Gantt keeps its own bars.** What a standard bar would show is already in the
+gantt's task table. The conversion was built, reviewed and reverted. Gantt is
+unchanged, including its progress line through the middle of the bar (the move to
+the bottom edge was only needed to clear bar content) and `gantt.bar_height`.
+There is no `gantt.bar_rows`; a theme that sets it is rejected.
 
 Postponed to separate work:
 
@@ -233,8 +235,8 @@ with the bar is below 3:1. A style rule's icon color is used as given. The
 ### Keys that may be retired
 
 Review each during its view's phase. Remove those the shared bar
-makes meaningless, since themes may not carry dead keys:
-`gantt.bar_height`.
+makes meaningless, since themes may not carry dead keys. `gantt.bar_height`
+stays, since gantt does not draw the standard bar.
 
 Phase 5 retired `compact_plan.duration_line_width` and
 `compact_plan.duration_date_column_ratio`.
@@ -262,8 +264,8 @@ base value or `pit.bar_rows`.
   details document reports a repeated number that is used to identify a bar.
 - A number shown because a bar cannot fit its content is treated like overflow.
 - Gantt dependency links keep their own families
-  (`gantt.marks.link_ref_icon_families`). Only gantt has off-page link markers.
-  Number assignment moves into shared code, and gantt uses it.
+  (`gantt.marks.link_ref_icon_families`) and their own numbering code. Only gantt
+  has off-page link markers.
 - Every number icon set is accepted, even one that shares icons with the gantt
   link families.
 
@@ -360,7 +362,7 @@ reference corpus (`tools/refcorpus.sh render`). Afterwards, run
 | 4 | Timeline, horizontal and vertical (its current bar layout is the closest) | Timeline tests; visual review |
 | 5 | Compactplan, including taller bars, packing and key marks in the details document | Compactplan and details tests |
 | 6 | Weekly overhaul: segments, arrows and the one-row fallback | Multi-week, hidden-weekend and overflow tests |
-| 7 | Gantt and shared number assignment; move the progress line to the bar's bottom edge | Gantt bar, progress line, dependency and cross-page tests |
+| 7 | Withdrawn: gantt keeps its own bars | |
 | 8 | Remove `--includenotes`; apply `bar_rows` to single-day notes, including PIT; update the option catalog, gallery, style guide and user guide | Removed-flag and CLI tests |
 
 Details reporting (section 10) is built with each view, using shared exception

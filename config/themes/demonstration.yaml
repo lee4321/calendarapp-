@@ -1854,9 +1854,6 @@ blockplan:
   # [a number (may be left unset)]
   duration_row_gap: 3
 gantt:
-  # Overrides ``durations.bar_rows`` in this view; unset follows it.
-  # [one of: 1 | 2 (may be left unset)]
-  bar_rows: null
   # Share of the content width given to the task table.
   # [a number]
   table_width_ratio: 0.38

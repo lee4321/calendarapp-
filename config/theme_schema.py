@@ -1081,8 +1081,6 @@ class GanttColumn:
 
 @dataclass
 class Gantt:
-    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
-    bar_rows: BarRows | None = None
     #: Share of the content width given to the task table.
     table_width_ratio: float = 0.38
     row_height: float = 14.0

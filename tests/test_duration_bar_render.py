@@ -361,9 +361,9 @@ def test_notes_use_their_own_text_role():
 
 
 def test_bar_rows_follows_the_view_then_the_shared_key():
-    config = _config(durations={"bar_rows": 2}, gantt={"bar_rows": 1})
+    config = _config(durations={"bar_rows": 2}, blockplan={"bar_rows": 1})
     assert bar_rows(config, "timeline") == 2
-    assert bar_rows(config, "gantt") == 1
+    assert bar_rows(config, "blockplan") == 1
     assert bar_rows(_config(), "weekly") == 1
 
 
@@ -445,11 +445,16 @@ def test_every_number_icon_set_loads(icon_set):
     load_theme(_theme(durations={"number_duration_icons": icon_set}))
 
 
+def test_gantt_has_no_bar_rows_since_it_draws_its_own_bars():
+    with pytest.raises(ThemeError, match=re.escape("gantt.bar_rows")):
+        load_theme(_theme(gantt={"bar_rows": 2}))
+
+
 @pytest.mark.parametrize(
     "sections",
     [
         {"durations": {"bar_rows": 3}},
-        {"gantt": {"bar_rows": 0}},
+        {"blockplan": {"bar_rows": 0}},
         {"durations": {"zone_widths": {"icon": -0.1}}},
         {"durations": {"zone_widths": {"icon": 0.9, "wbs": 0.2}}},
     ],
