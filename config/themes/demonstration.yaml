@@ -258,6 +258,21 @@ text:
     # Size overrides by paper name, e.g. ``{letter: 10, 3x5: 6}``.
     # [a mapping]
     size_by_paper: {}
+  # The WBS value on a duration bar.
+  duration_wbs:
+    # [text (may be left unset)]
+    font: null
+    # [a number]
+    size: 8
+    # [text]
+    color: '#666666'
+    # [a number]
+    opacity: 1.0
+    # [one of: start | middle | end]
+    align: start
+    # Size overrides by paper name, e.g. ``{letter: 10, 3x5: 6}``.
+    # [a mapping]
+    size_by_paper: {}
   holiday_title:
     # [text (may be left unset)]
     font: null
@@ -1383,6 +1398,10 @@ events:
     # [a number]
     stroke_width: 1.0
 durations:
+  # Rows on a duration bar; a view may override it with its own ``bar_rows``. A bar too short for
+  # two rows falls back to one.
+  # [one of: 1 | 2]
+  bar_rows: 1
   # Icon set (a key of the program's icon sets) used when numbering durations.
   # [text]
   number_duration_icons: darksquare
@@ -1401,7 +1420,8 @@ durations:
   # Draw the duration's icon at all (timeline, blockplan).
   # [true | false]
   show_icons: true
-  # Ink of a duration bar's name; unset picks black or white for contrast with the bar.
+  # Ink of a duration bar's name, over ``text.event_name.color``.  Unset, the standard bar uses that
+  # text style (compactplan, until it draws the standard bar, picks black or white for contrast).
   # [text (may be left unset)]
   name_color: black
   # Leading WBS segments that share one colour; 0 = colour by the event's own colour / priority.
@@ -1418,6 +1438,19 @@ durations:
     font_size: 8
     # [text (may be left unset)]
     color: dimgrey
+  zone_widths:
+    # [a number]
+    arrow_before: 0.05
+    # [a number]
+    start_date: 0.05
+    # [a number]
+    icon: 0.05
+    # [a number]
+    wbs: 0.05
+    # [a number]
+    arrow_after: 0.05
+    # [a number]
+    end_date: 0.05
 continuation:
   # [true | false]
   show: true
@@ -1520,6 +1553,9 @@ style_rules:
     # [a mapping]
     style: {fill: steelblue, fill_opacity: 0.8, stroke: black}
 weekly:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   day_box:
     # [text (may be left unset)]
     hash_pattern: null
@@ -1631,6 +1667,9 @@ candybar:
   # [true | false]
   month_shading: false
 timeline:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   # [one of: primary | secondary | both]
   label_side: primary
   # [one of: primary | secondary | opposite]
@@ -1679,6 +1718,9 @@ timeline:
     # [a number (may be left unset)]
     icon_column_ratio: 0.15
 pit:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   # [one of: primary | secondary | both]
   label_side: both
   # [one of: start | center | end]
@@ -1709,6 +1751,9 @@ pit:
     # [a number]
     icon_gap: 4.0
 compact_plan:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   # [a number]
   duration_line_width: 5.0
   # Share of a bar's width each date column takes.
@@ -1733,6 +1778,9 @@ compact_plan:
   # [text]
   continuation_before_legend_text: activity began earlier
 blockplan:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   # [a number]
   label_column_ratio: 0.16
   # [a number (may be left unset)]
@@ -1759,6 +1807,9 @@ blockplan:
   # [a number (may be left unset)]
   duration_row_gap: 3
 gantt:
+  # Overrides ``durations.bar_rows`` in this view; unset follows it.
+  # [one of: 1 | 2 (may be left unset)]
+  bar_rows: null
   # Share of the content width given to the task table.
   # [a number]
   table_width_ratio: 0.38

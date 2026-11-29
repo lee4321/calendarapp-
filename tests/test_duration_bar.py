@@ -79,6 +79,7 @@ def lengths_by_level(rows: int, content: BarContent = FULL) -> dict[Level, BarPl
 # ── The whole range of lengths ────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("vertical", [False, True], ids=["horizontal", "vertical"])
 @pytest.mark.parametrize("rows", [1, 2])
 @pytest.mark.parametrize(
     "content",
@@ -91,11 +92,11 @@ def lengths_by_level(rows: int, content: BarContent = FULL) -> dict[Level, BarPl
     ],
     ids=["full", "one-arrow", "no-wbs-or-icon", "one-word", "name-only"],
 )
-def test_every_length_keeps_the_layout_rules(rows, content):
+def test_every_length_keeps_the_layout_rules(rows, content, vertical):
     previous = Level.FULL
     for tenths in range(4000, 10, -1):
         length = tenths / 10.0
-        plan = fit(length, rows, content)
+        plan = fit_bar(content, length, rows, STYLE, measure, vertical=vertical)
         where = f"rows={rows} length={length} level={plan.level.name}"
 
         assert plan.level >= previous, where
@@ -169,6 +170,36 @@ def test_one_row_zone_order_and_alignment():
     aligns = {z.zone: z.align for z in plan.zones}
     assert aligns[Zone.START_DATE] == aligns[Zone.END_DATE] == "middle"
     assert (aligns[Zone.ARROW_BEFORE], aligns[Zone.ARROW_AFTER]) == ("start", "end")
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_a_vertical_bar_trades_the_icon_and_wbs_and_nothing_else(rows):
+    for tenths in range(4000, 10, -7):
+        length = tenths / 10.0
+        flat = fit(length, rows)
+        upright = fit_bar(FULL, length, rows, STYLE, measure, vertical=True)
+        assert upright.vertical
+        # The same decisions and widths; only positions along the bar differ.
+        assert (upright.level, upright.squeeze, upright.dropped, upright.truncated) == (
+            flat.level,
+            flat.squeeze,
+            flat.dropped,
+            flat.truncated,
+        )
+        assert {z.zone: z.width for z in upright.zones} == pytest.approx({z.zone: z.width for z in flat.zones})
+
+
+def test_vertical_zone_order():
+    plan = fit_bar(FULL, 600, 1, STYLE, measure, vertical=True)
+    assert order(plan) == [
+        Zone.ARROW_BEFORE,
+        Zone.START_DATE,
+        Zone.WBS,
+        Zone.NAME,
+        Zone.ICON,
+        Zone.END_DATE,
+        Zone.ARROW_AFTER,
+    ]
 
 
 def test_two_row_stacked_columns():

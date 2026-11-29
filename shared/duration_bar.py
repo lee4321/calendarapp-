@@ -4,8 +4,10 @@
 squeezed and where each piece sits.  It draws nothing, and measures text
 only through the ``measure`` callable it is given.
 
-Positions are *along* the bar from its start, so the same plan serves a
-horizontal bar and a vertical one.  Rows lie *across* it.
+Positions are *along* the bar from its start, and rows lie *across* it, so
+one set of rules serves horizontal and vertical bars.  A vertical bar differs
+only in that its icon and WBS trade places: its text reads bottom-to-top, and
+this keeps the icon ahead of the name as read.
 
 The compression levels, each used only when the one before does not fit:
 
@@ -90,6 +92,16 @@ _COLUMNS: dict[int, tuple[tuple[Zone, ...], ...]] = {
         (Zone.ARROW_AFTER, Zone.END_DATE),
     ),
 }
+
+#: What trades places along a vertical bar.
+_VERTICAL_SWAP = {Zone.ICON: Zone.WBS, Zone.WBS: Zone.ICON}
+
+
+def _column_order(rows: int, vertical: bool) -> tuple[tuple[Zone, ...], ...]:
+    if not vertical:
+        return _COLUMNS[rows]
+    return tuple(tuple(_VERTICAL_SWAP.get(z, z) for z in column) for column in _COLUMNS[rows])
+
 
 #: Row and alignment of each zone.
 _PLACES: dict[int, dict[Zone, tuple[Row, Align]]] = {
@@ -210,6 +222,8 @@ class BarPlan:
     number_substituted: bool = False
     #: How far the icon reaches past each end of the bar; layout keeps this clear.
     overhang: float = 0.0
+    #: Planned for a vertical bar, whose start is at the top.
+    vertical: bool = False
 
     def zone(self, zone: Zone) -> ZonePlacement | None:
         return next((z for z in self.zones if z.zone is zone), None)
@@ -232,11 +246,16 @@ def compact_date_format(fmt: str) -> str:
     return _FORMAT_TOKENS.sub(lambda m: m[0][0] if m[0] in ("MM", "DD") else m[0], fmt)
 
 
+def row_sizes(rows: int, style: BarStyle) -> tuple[float, ...]:
+    """The largest text size in each row, top first."""
+    if rows == 1:
+        return (max(style.name_size, style.date_size),)
+    return (style.name_size, max(style.notes_size, style.date_size))
+
+
 def bar_height(rows: int, style: BarStyle) -> float:
     """Height a bar of *rows* rows needs for its text."""
-    if rows == 1:
-        return style.name_size * ROW_HEIGHT_FACTOR
-    return (style.name_size + style.notes_size) * ROW_HEIGHT_FACTOR
+    return sum(row_sizes(rows, style)) * ROW_HEIGHT_FACTOR
 
 
 def rows_for_height(requested: int, available: float, style: BarStyle) -> int:
@@ -260,6 +279,7 @@ class _Fitter:
     style: BarStyle
     measure: Measure
     widths: ZoneWidths
+    vertical: bool = False
     values: dict[Zone, str] = field(default_factory=dict)
 
     def width_of(self, zone: Zone, value: str) -> float:
@@ -272,7 +292,7 @@ class _Fitter:
     def columns(self, values: Mapping[Zone, str]) -> list[tuple[tuple[Zone, ...], float]]:
         """Occupied columns in order, each with the natural width of its widest item."""
         occupied = []
-        for column in _COLUMNS[self.rows]:
+        for column in _column_order(self.rows, self.vertical):
             zones = tuple(z for z in column if z in values)
             if zones:
                 occupied.append((zones, max(self.width_of(z, values[z]) for z in zones)))
@@ -417,6 +437,8 @@ def fit_bar(
     style: BarStyle,
     measure: Measure,
     widths: ZoneWidths | None = None,
+    *,
+    vertical: bool = False,
 ) -> BarPlan:
     """Plan what a bar *length* points long shows.
 
@@ -427,10 +449,11 @@ def fit_bar(
         style: Item sizes, padding and gap.
         measure: Natural width of a zone's text at that zone's size.
         widths: Preferred zone widths; the spec's 5% each by default.
+        vertical: Order the zones for a vertical bar.
     """
     if rows not in (1, 2):
         raise ValueError("a duration bar has 1 or 2 rows")
-    fitter = _Fitter(content, length, rows, style, measure, widths or ZoneWidths())
+    fitter = _Fitter(content, length, rows, style, measure, widths or ZoneWidths(), vertical)
     fitter.values = _initial_values(content, rows)
     offered = frozenset(fitter.values)
     compacted = False
@@ -450,6 +473,7 @@ def fit_bar(
             dropped=offered - frozenset(values),
             truncated=truncated,
             dates_compacted=compacted and any(z in values for z in _DATE_ZONES),
+            vertical=vertical,
         )
 
     # Unpadded dates come before any squeezing.

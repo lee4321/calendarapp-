@@ -298,6 +298,7 @@ _ALL_TEXT_KEYS: frozenset[str] = frozenset(
         "duration_notes",
         "duration_start_date",
         "duration_end_date",
+        "duration_wbs",
         "day_number",
         "week_number",
         "month_indicator",
@@ -633,7 +634,9 @@ class StyleEngine:
     #: Text roles a rule may restyle for the events (or days) it selects.
     _TEXT_TARGETS: ClassVar[dict[str, frozenset[str]]] = {
         "event": frozenset({"text:event_name", "text:event_notes", "text:event_date", "text:duration_date"}),
-        "duration": frozenset({"text:event_name", "text:event_notes", "text:event_date", "text:duration_date"}),
+        "duration": frozenset(
+            {"text:event_name", "text:event_notes", "text:event_date", "text:duration_date", "text:duration_wbs"}
+        ),
         "day_box": frozenset({"text:day_number", "text:holiday_title"}),
     }
 

@@ -148,6 +148,7 @@ _TEXT_ROLE_KEYS = {
     "event_notes": ("event_notes", "duration_notes"),
     "event_date": ("event_date",),
     "duration_date": ("duration_start_date", "duration_end_date"),
+    "duration_wbs": ("duration_wbs",),
     "day_number": ("day_number",),
     "week_number": ("week_number",),
     "holiday_title": ("holiday_title",),

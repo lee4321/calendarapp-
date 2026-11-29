@@ -1,6 +1,8 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phase 1 (`shared/duration_bar.py`) is built; no view uses it yet.
+Status: **approved**. Phase 1 (`shared/duration_bar.py`) and phase 2
+(`renderers/duration_bar.py`, theme keys and checks) are built; no view uses
+them yet.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -151,7 +153,10 @@ layout reserves the icon's space so neighbors do not overlap it.
 ## 5. Vertical orientation (timeline)
 
 - The start date is at the **top**.
-- Zones run top to bottom in the same order as left to right.
+- Zones run top to bottom in the same order as left to right, except that the
+  icon (zone 3) and WBS (zone 4) trade places. Top to bottom: before arrow,
+  start date, WBS, name and notes, icon, end date, after arrow. Read
+  bottom-to-top, the icon then comes ahead of the name.
 - Text reads bottom-to-top, so the name is left of the notes.
 - The before arrow points up and the after arrow points down, using the existing
   `continuation.icon_before` / `icon_after` pairs.
@@ -185,9 +190,29 @@ layout reserves the icon's space so neighbors do not overlap it.
 - Bar dates use `durations.dates.format` in every view. Timeline
   uses `events.date.format` today.
 
+Phase 2 added `durations.bar_rows`, `<view>.bar_rows`, `text.duration_wbs`
+and `durations.zone_widths`. No view reads them until it is converted.
+
+The 7pt check covers the four bar text roles (including `size_by_paper`),
+`durations.dates.font_size` and style rules that resize those roles. Every
+number icon set is accepted, including those that share icons with gantt's link
+families.
+
+The default theme shows both bar dates. Icons keep the theme's size in both
+layouts.
+
 Color: style rules come first. Without a match, the current group colors and WBS
-grouping still apply. Text uses the theme's color, or black or white by contrast
-when none is set.
+grouping still apply.
+
+Each bar text zone takes its color, with its font, size and opacity, from its
+text style: `text.event_name`, `text.event_notes`, `text.duration_wbs` and
+`text.duration_date`. `durations.name_color` and `durations.dates.color`
+override it for the name and the dates, and a style rule overrides both. Bar
+text is not recolored for contrast, so a theme with dark bars sets light text.
+
+A theme's arrow or icon color is swapped for black or white when its contrast
+with the bar is below 3:1. A style rule's icon color is used as given. The
+`boxes.duration` icon outline is not drawn around icons inside a shared bar.
 
 ### Keys that may be retired
 
@@ -216,8 +241,8 @@ base value or `pit.bar_rows`.
 - Gantt dependency links keep their own families
   (`gantt.marks.link_ref_icon_families`). Only gantt has off-page link markers.
   Number assignment moves into shared code, and gantt uses it.
-- A theme whose duration icon set overlaps the gantt link
-  families is rejected.
+- Every number icon set is accepted, even one that shares icons with the gantt
+  link families.
 
 ## 10. Details document
 
@@ -231,6 +256,14 @@ as exceptions:
 - a bar that does not fit at all
 
 Squeezing and date reformatting alone are not reported.
+
+`renderers.duration_bar.bar_exceptions` produces these entries. Reporting a
+repeated number arrives with number assignment in phase 3.
+
+## Sample sheet
+
+`uv run python tools/duration_bar_sheet.py` draws the variants, each compression
+step and vertical bars to `output/durationbar_sheet/sheet.svg`.
 
 ## 11. Plan
 

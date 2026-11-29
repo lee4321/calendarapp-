@@ -68,6 +68,7 @@ def load_theme(source: str | Path | Mapping[str, Any], *, font_registry: typing.
     _check_version(data, label)
     theme = _parse(Theme, data, "", font_registry=_registry(font_registry))
     _check_style_rules(theme)
+    _check_duration_bars(theme)
     _check_details_columns(theme)
     return theme
 
@@ -305,6 +306,34 @@ def _check_rule(rule: StyleRule, where: str) -> None:
             f"theme key '{where}.style' has key(s) {', '.join(extra)} that the targeted role does not have; "
             f"valid keys: {', '.join(sorted(allowed))}"
         )
+
+
+# ─── Duration bars ───────────────────────────────────────────────────────────
+
+#: Text roles a duration bar draws.
+_BAR_TEXT_ROLES = ("event_name", "event_notes", "duration_date", "duration_wbs")
+
+
+def _check_duration_bars(theme: Theme) -> None:
+    """Hold bar text to the legible minimum."""
+    from shared.duration_bar import MIN_SIZE
+
+    sizes: list[tuple[str, float]] = []
+    for name in _BAR_TEXT_ROLES:
+        role = getattr(theme.text, name)
+        sizes.append((f"text.{name}.size", role.size))
+        sizes.extend((f"text.{name}.size_by_paper.{paper}", size) for paper, size in role.size_by_paper.items())
+    if theme.durations.dates.font_size is not None:
+        sizes.append(("durations.dates.font_size", theme.durations.dates.font_size))
+    targets = {f"text:{name}" for name in _BAR_TEXT_ROLES}
+    for i, rule in enumerate(theme.style_rules):
+        applied = {rule.apply_to} if isinstance(rule.apply_to, str) else set(rule.apply_to)
+        size = rule.style.get("size")
+        if applied & targets and isinstance(size, (int, float)):
+            sizes.append((f"style_rules[{i}].style.size", size))
+    for where, size in sizes:
+        if size < MIN_SIZE:
+            raise ThemeError(f"theme key '{where}' is {size:g}pt; duration bar text must be at least {MIN_SIZE:g}pt")
 
 
 def _check_details_columns(theme: Theme) -> None:

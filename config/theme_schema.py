@@ -44,6 +44,8 @@ Orientation = Literal["horizontal", "vertical"]
 Side = Literal["primary", "secondary", "both"]
 Route = Literal["straight", "curve"]
 Marker = str  # "none", or the name of a marker (arrow-head, circle, diamond, ...)
+#: Rows of text a duration bar holds: 2 adds the event's notes under its name.
+BarRows = Literal[1, 2]
 
 
 def font_field(default: str | None = None) -> Any:
@@ -181,6 +183,8 @@ class TextRoles:
     event_notes: TextRole = field(default_factory=_text(9, "#666666"))
     event_date: TextRole = field(default_factory=_text(8, "#666666"))
     duration_date: TextRole = field(default_factory=_text(8, "#666666"))
+    #: The WBS value on a duration bar.
+    duration_wbs: TextRole = field(default_factory=_text(8, "#666666"))
     holiday_title: TextRole = field(default_factory=_text(8, "#333333"))
     today_label: TextRole = field(default_factory=_text(8, "#FF4444"))
 
@@ -606,8 +610,37 @@ class DurationDates:
 
 
 @dataclass
+class DurationZoneWidths:
+    """Preferred starting widths of a duration bar's side zones, as shares of its length.
+
+    The name and notes take the rest.  A zone with nothing in it takes no
+    width, and zones borrow unused width from one another before any text is
+    squeezed.  A stacked column (arrow over date on a two-row bar) takes the
+    larger share of its two zones.
+    """
+
+    arrow_before: float = 0.05
+    start_date: float = 0.05
+    icon: float = 0.05
+    wbs: float = 0.05
+    arrow_after: float = 0.05
+    end_date: float = 0.05
+
+    def __post_init__(self) -> None:
+        values = (self.arrow_before, self.start_date, self.icon, self.wbs, self.arrow_after, self.end_date)
+        if any(value < 0 for value in values):
+            raise ValueError("zone widths must be >= 0")
+        if sum(values) >= 1.0:
+            raise ValueError("zone widths must add up to less than 1, leaving room for the name")
+
+
+@dataclass
 class Durations:
     """Durations, in every view."""
+
+    #: Rows on a duration bar; a view may override it with its own ``bar_rows``.
+    #: A bar too short for two rows falls back to one.
+    bar_rows: BarRows = 1
 
     #: Icon set (a key of the program's icon sets) used when numbering durations.
     number_duration_icons: str = "darksquare"
@@ -620,11 +653,14 @@ class Durations:
     stroke_dasharray: str | None = None
     #: Draw the duration's icon at all (timeline, blockplan).
     show_icons: bool = True
-    #: Ink of a duration bar's name; unset picks black or white for contrast with the bar.
+    #: Ink of a duration bar's name, over ``text.event_name.color``.  Unset, the standard
+    #: bar uses that text style (compactplan, until it draws the standard bar, picks black
+    #: or white for contrast).
     name_color: str | None = None
     #: Leading WBS segments that share one colour; 0 = colour by the event's own colour / priority.
     wbs_group_depth: int = 2
     dates: DurationDates = field(default_factory=DurationDates)
+    zone_widths: DurationZoneWidths = field(default_factory=DurationZoneWidths)
 
     def __post_init__(self) -> None:
         if self.wbs_group_depth < 0:
@@ -837,6 +873,8 @@ class WeeklyDayBox:
 
 @dataclass
 class Weekly:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     day_box: WeeklyDayBox = field(default_factory=WeeklyDayBox)
 
 
@@ -930,6 +968,8 @@ class TimelineDurations:
 
 @dataclass
 class Timeline:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_side: Side = "primary"
     duration_side: Literal["primary", "secondary", "opposite"] = "opposite"
     duration_offset_y: float = 20.0
@@ -953,6 +993,8 @@ class PitLabel:
 
 @dataclass
 class Pit:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_side: Side = "both"
     leader_label_anchor: Literal["start", "center", "end"] = "center"
     #: Distance of the date text from its label, and where it sits.
@@ -964,6 +1006,8 @@ class Pit:
 
 @dataclass
 class CompactPlan:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     duration_line_width: float = 5.0
     #: Share of a bar's width each date column takes.
     duration_date_column_ratio: float = 0.04
@@ -980,6 +1024,8 @@ class CompactPlan:
 
 @dataclass
 class Blockplan:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_column_ratio: float = 0.16
     band_label_column_ratio: float | None = None
     show_unmatched_lane: bool = True
@@ -1031,6 +1077,8 @@ class GanttColumn:
 
 @dataclass
 class Gantt:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     #: Share of the content width given to the task table.
     table_width_ratio: float = 0.38
     row_height: float = 14.0
