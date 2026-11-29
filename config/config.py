@@ -353,8 +353,6 @@ class CalendarConfig:
     # Empty → no swimlanes: one unlabeled lane holds every item.
     # ── Blockplan text styling — kept survivors only (font_size + name fields).
     # Blockplan event/duration date & marker fields (not renamed)
-    # Space (pt) between duration bars in adjacent rows; bars shrink below
-    # duration_bar_height to keep it.  None = bars may fill 95% of the row.
 
     # ── Gantt ─────────────────────────────────────────────────────────────────
     # Task table on the left, timescale chart on the right.  Column layout is

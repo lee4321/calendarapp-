@@ -171,7 +171,6 @@ _THEME_FIELDS: dict[str, tuple[str, ...]] = {
     "blockplan_lane_label_align_v": ("blockplan", "lane_label_align_v"),
     "blockplan_lane_label_rotation": ("blockplan", "lane_label_rotation"),
     "blockplan_lane_split_ratio": ("blockplan", "lane_split_ratio"),
-    "blockplan_duration_bar_height": ("blockplan", "duration_bar_height"),
     "blockplan_duration_row_gap": ("blockplan", "duration_row_gap"),
     "gantt_columns": ("gantt", "columns"),
     "gantt_table_width_ratio": ("gantt", "table_width_ratio"),

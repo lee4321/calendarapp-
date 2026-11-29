@@ -1802,8 +1802,7 @@ blockplan:
   lane_label_rotation: 0.0
   # [a number]
   lane_split_ratio: 0.5
-  # [a number]
-  duration_bar_height: 8.0
+  # Least space between duration bars in adjacent rows; unset leaves 5% of a row.
   # [a number (may be left unset)]
   duration_row_gap: 3
 gantt:

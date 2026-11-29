@@ -22,11 +22,27 @@ def _config(**overrides):
     return config
 
 
-def test_a_view_with_numbering_off_keeps_its_events_icons():
-    events = [_dur("A", "20260309", "20260313")]
-    config = _config(weekly_number_duration_icons=False)
+def test_with_replacement_off_icons_stay_and_every_duration_still_has_its_number():
+    events = [_dur("B", "20260316", "20260320"), _dur("A", "20260309", "20260313"), _dur("Day", "20260310", "20260310")]
+    config = _config(weekly_number_duration_icons=False, item_placement_order=["start_date"])
 
-    assert number_duration_icons(events, config, "weekly") is events
+    b, a, day = number_duration_icons(events, config, "weekly")
+
+    icons = ICON_SETS["darksquare"]
+    assert (a["Icon"], b["Icon"]) == ("star", "star")
+    assert (a["Number_Icon"], b["Number_Icon"]) == (icons[0], icons[1])
+    assert "Original_Icon" not in a
+    assert "Number_Icon" not in day
+    assert Event.from_dict(a).number_icon == icons[0]
+
+
+def test_a_number_is_the_same_whether_or_not_it_replaces_the_icon():
+    events = [_dur("B", "20260316", "20260320"), _dur("A", "20260309", "20260313")]
+    numbers = [
+        [e["Number_Icon"] for e in number_duration_icons(events, _config(weekly_number_duration_icons=on), "weekly")]
+        for on in (True, False)
+    ]
+    assert numbers[0] == numbers[1]
 
 
 def test_durations_are_numbered_in_placement_order_and_replace_the_event_icon():
@@ -90,8 +106,8 @@ def test_numbering_is_on_by_default_and_one_switch_turns_it_off():
     assert config.theme_v3.durations.replace_icons_with_numbers is True
 
     set_fields(config, weekly_number_duration_icons=False)
-    events = [_dur("A", "20260309", "20260313")]
-    assert number_duration_icons(events, config, "weekly") is events
+    (event,) = number_duration_icons([_dur("A", "20260309", "20260313")], config, "weekly")
+    assert event["Icon"] == "star"
 
 
 def test_the_original_icon_is_kept_beside_the_number():
@@ -113,6 +129,7 @@ def test_the_details_record_and_csv_report_the_event_data_icon():
     record = DetailsRecord("weekly", [event])
 
     (note,) = record.events
+    assert "Number_Icon" not in note.raw
     assert note.raw["Icon"] == "star"  # the re-importable row keeps the data
     assert note.event.icon == ICON_SETS["darksquare"][0]
 

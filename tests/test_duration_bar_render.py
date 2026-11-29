@@ -327,6 +327,15 @@ def test_dropped_content_is_reported_by_kind():
     assert narrow[dr.KIND_NUMBER_SUBSTITUTED].startswith("darksquare-04")
 
 
+def test_notes_dropped_to_keep_the_name_are_reported_as_such():
+    event = _event(notes="A very long description that cannot be cut to half its width and still fit")
+    _renderer, plan, content, _look = _draw(_config(), w=110, event=event)
+    assert plan.notes_yielded
+    details = [detail for kind, detail in bar_exceptions(plan, content, 2) if kind == dr.KIND_CONTENT_DROPPED]
+    assert details[0] == "notes left off to keep the name"
+    assert all("notes" not in detail for detail in details[1:])
+
+
 def test_row_fallback_overhang_and_empty_bars_are_reported():
     assert dr.KIND_ROW_FALLBACK in _exceptions(300, rows=1, requested=2)
     assert dr.KIND_ROW_FALLBACK not in _exceptions(300, rows=1, requested=1)

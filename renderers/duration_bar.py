@@ -34,6 +34,7 @@ from renderers.details_record import (
     KIND_ICON_OVERHANG,
     KIND_NAME_TRUNCATED,
     KIND_NOTES_TRUNCATED,
+    KIND_NUMBER_REPEATED,
     KIND_NUMBER_SUBSTITUTED,
     KIND_ROW_FALLBACK,
 )
@@ -443,6 +444,9 @@ def bar_exceptions(plan: BarPlan, content: BarContent, requested_rows: int) -> l
     if dates:
         notices.append((KIND_DATE_OMITTED, f"{names(dates)} left off its bar"))
     others = plan.dropped - dates
+    if plan.notes_yielded:
+        notices.append((KIND_CONTENT_DROPPED, "notes left off to keep the name"))
+        others -= {Zone.NOTES}
     if others:
         notices.append((KIND_CONTENT_DROPPED, f"{names(others)} left off its bar"))
     if plan.number_substituted:
@@ -451,3 +455,17 @@ def bar_exceptions(plan: BarPlan, content: BarContent, requested_rows: int) -> l
     if plan.overhang > 0:
         notices.append((KIND_ICON_OVERHANG, f"icon reaches {plan.overhang:.1f}pt past each end of its bar"))
     return notices
+
+
+def repeated_number(plan: BarPlan, content: BarContent, numbers: Mapping[str, int]) -> tuple[str, str] | None:
+    """A notice when *plan* identifies its bar only by a number several durations carry.
+
+    *numbers* counts the durations carrying each number icon.
+    """
+    icon = plan.zone(Zone.ICON)
+    if icon is None or icon.value != content.number_icon or Zone.NAME not in plan.dropped:
+        return None
+    count = numbers.get(content.number_icon, 0)
+    if count < 2:
+        return None
+    return KIND_NUMBER_REPEATED, f"{content.number_icon} is also on {count - 1} other duration(s)"

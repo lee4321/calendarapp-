@@ -613,7 +613,8 @@ class DurationDates:
 class DurationZoneWidths:
     """Preferred starting widths of a duration bar's side zones, as shares of its length.
 
-    The name and notes take the rest.  A zone with nothing in it takes no
+    The name and notes take the rest, including what a side zone would leave
+    empty more than 6pt beyond its contents.  A zone with nothing in it takes no
     width, and zones borrow unused width from one another before any text is
     squeezed.  A stacked column (arrow over date on a two-row bar) takes the
     larger share of its two zones.
@@ -1037,7 +1038,7 @@ class Blockplan:
     lane_label_align_v: Literal["top", "middle", "bottom"] = "middle"
     lane_label_rotation: float = 0.0
     lane_split_ratio: float = 0.5
-    duration_bar_height: float = 8.0
+    #: Least space between duration bars in adjacent rows; unset leaves 5% of a row.
     duration_row_gap: float | None = None
 
 

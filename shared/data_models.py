@@ -83,6 +83,9 @@ class Event:
     # shared.number_icons): the icon the event data named, "" when it named
     # none.  None means ``icon`` is the event's own.
     original_icon: str | None = None
+    # A duration's number icon (shared.number_icons), whether or not it
+    # replaced ``icon``; "" for anything that is not a numbered duration.
+    number_icon: str = ""
 
     @classmethod
     def from_dict(cls, data: dict) -> Event:
@@ -102,6 +105,7 @@ class Event:
             notes=data.get("Notes"),
             icon=data.get("Icon"),
             original_icon=data.get("Original_Icon"),
+            number_icon=data.get("Number_Icon") or "",
             resource_group=data.get("Resource_Group"),
             resource_names=data.get("Resource_Name") or data.get("Resource_Names"),
             percent_complete=data.get("Percent_Complete", 0.0) or 0.0,

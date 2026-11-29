@@ -70,6 +70,11 @@ KIND_ICON_OVERHANG = "icon_overhang"
 #: A duration bar too small to show anything.
 KIND_BAR_NO_FIT = "bar_no_fit"
 
+#: A duration whose rows ran out of height, so its bar is not drawn.
+KIND_BAR_NO_ROOM = "bar_no_room"
+#: A number identifying a bar that other durations also carry.
+KIND_NUMBER_REPEATED = "number_repeated"
+
 #: Human-readable summaries, keyed by kind.
 KIND_LABELS: dict[str, str] = {
     KIND_CLIPPED_END: "Bar continues past the end of the range",
@@ -94,6 +99,8 @@ KIND_LABELS: dict[str, str] = {
     KIND_ROW_FALLBACK: "Drawn with one row for want of height",
     KIND_ICON_OVERHANG: "Icon reaches past its bar",
     KIND_BAR_NO_FIT: "Bar too small to show anything",
+    KIND_BAR_NO_ROOM: "No height left for its bar",
+    KIND_NUMBER_REPEATED: "Number shared with another duration",
 }
 
 
@@ -400,6 +407,7 @@ class DetailsRecord:
             # A numbered icon stands in for the event's own; the row keeps the data.
             raw["Icon"] = parsed.original_icon or None
         raw.pop("Original_Icon", None)
+        raw.pop("Number_Icon", None)
         note = EventNote(event=parsed, raw=raw, order=len(self.events), category=event_category(parsed))
         self.events.append(note)
         self._by_key[key] = note

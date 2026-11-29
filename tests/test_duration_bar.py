@@ -94,11 +94,17 @@ def lengths_by_level(rows: int, content: BarContent = FULL) -> dict[Level, BarPl
 )
 def test_every_length_keeps_the_layout_rules(rows, content, vertical):
     previous = Level.FULL
+    yielded = False
     for tenths in range(4000, 10, -1):
         length = tenths / 10.0
         plan = fit_bar(content, length, rows, STYLE, measure, vertical=vertical)
         where = f"rows={rows} length={length} level={plan.level.name}"
 
+        # Levels only deepen, starting over once if the notes give way to the name.
+        if plan.notes_yielded and not yielded:
+            yielded, previous = True, Level.FULL
+        if yielded and Zone.NAME in plan.dropped:
+            assert plan.level >= Level.ICON_AND_ARROWS, where
         assert plan.level >= previous, where
         previous = plan.level
         assert MIN_SQUEEZE - 1e-6 <= plan.squeeze <= 1.0, where
@@ -217,15 +223,36 @@ def test_two_row_stacked_columns():
     assert places[Zone.ICON][0] < places[Zone.NAME][0] < places[Zone.WBS][0] < places[Zone.END_DATE][0]
 
 
-def test_long_bar_gives_sides_their_preferred_widths():
-    plan = fit(600)
-    sides = [z for z in plan.zones if z.zone not in TEXT]
-    assert {round(z.width, 6) for z in sides} == {30.0}
+def test_sides_take_their_preferred_widths_while_close_to_their_contents():
+    # 5% of 200pt is 10pt: within 6pt of the 8pt arrows' column, short of the 20pt dates.
+    content = BarContent(name="Abc", icon="flame", start_date="7/1")
+    plan = fit(200, rows=1, content=content)
+    assert at(plan, Zone.ICON).width == pytest.approx(10.0)
+    assert at(plan, Zone.START_DATE).width == pytest.approx(12.0)
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_a_very_long_bar_keeps_its_ends_together(rows):
+    plan = fit(1200, rows=rows)
+    for z in plan.zones:
+        if z.zone in TEXT:
+            continue
+        # Stacked zones share a column as wide as its widest item.
+        widest = max(o.natural_width for o in plan.zones if o.offset == z.offset)
+        assert z.width == pytest.approx(widest + STYLE.max_slack)
+    # Start date to icon and WBS to end date stay within the slack and a gap.
+    for left, right in ((Zone.START_DATE, Zone.ICON), (Zone.WBS, Zone.END_DATE)):
+        a, b = at(plan, left), at(plan, right)
+        ink_end = {"start": a.offset + a.natural_width, "middle": a.offset + (a.width + a.natural_width) / 2}
+        ink_start = {"end": b.offset + b.width - b.natural_width, "middle": b.offset + (b.width - b.natural_width) / 2}
+        assert ink_start[b.align] - ink_end[a.align] <= 1.5 * STYLE.max_slack + STYLE.gap + 1e-6
+    assert at(plan, Zone.NAME).width > 1000
 
 
 def test_theme_zone_widths_are_honoured():
-    plan = fit_bar(FULL, 600, 1, STYLE, measure, ZoneWidths(start_date=0.1))
-    assert at(plan, Zone.START_DATE).width == pytest.approx(60.0)
+    # 10% of 250pt is 25pt, within 6pt of the 20pt date.
+    plan = fit_bar(FULL, 250, 1, STYLE, measure, ZoneWidths(start_date=0.1))
+    assert at(plan, Zone.START_DATE).width == pytest.approx(25.0)
 
 
 def test_side_zones_borrow_from_the_name():
@@ -247,7 +274,7 @@ def test_stacked_column_stays_while_either_zone_has_content():
     content = replace(FULL, continues_before=False)
     plan = fit(600, content=content)
     assert plan.zone(Zone.ARROW_BEFORE) is None
-    assert at(plan, Zone.START_DATE).width == pytest.approx(30.0)
+    assert at(plan, Zone.START_DATE).width == pytest.approx(20.0 + STYLE.max_slack)
 
 
 def test_two_rows_without_notes_leave_the_name_on_top_unwrapped():
@@ -381,6 +408,54 @@ def test_bar_with_nothing_to_drop_skips_those_levels():
     assert plan.level is Level.ICON_AND_ARROWS
     assert plan.dropped == {Zone.NAME}
     assert plan.number_substituted
+
+
+# ── Notes give way to the name ────────────────────────────────────────────
+
+LONG_NOTES = BarContent(
+    name="Stakeholder Interviews",
+    notes="Structured sessions with every product owner across all of the business units",
+    wbs="1.1",
+    start_date="2/2",
+    end_date="2/13",
+    icon="flame",
+    number_icon="darksquare-03",
+)
+
+
+def test_notes_are_dropped_before_the_name():
+    seen = 0
+    for tenths in range(4000, 10, -1):
+        with_notes = fit(tenths / 10.0, content=LONG_NOTES)
+        alone = fit(tenths / 10.0, content=replace(LONG_NOTES, notes=""))
+        # The name is on the bar whenever it would be there without any notes.
+        assert (Zone.NAME in shown(with_notes)) == (Zone.NAME in shown(alone))
+        if with_notes.notes_yielded:
+            seen += 1
+            assert with_notes.rows == 2
+            assert with_notes.dropped == alone.dropped | {Zone.NOTES}
+            # Everything else is as if there had been no notes, WBS and dates included.
+            assert with_notes.zones == alone.zones
+    assert seen
+
+
+def test_a_bar_giving_up_its_notes_gets_its_wbs_and_dates_back():
+    widest = next(plan for t in range(4000, 10, -1) if (plan := fit(t / 10.0, content=LONG_NOTES)).notes_yielded)
+    assert {Zone.WBS, Zone.START_DATE, Zone.END_DATE, Zone.NAME} <= shown(widest)
+    assert at(widest, Zone.NAME).row == "top"
+
+
+def test_notes_that_can_stay_still_outrank_the_wbs_and_dates():
+    content = BarContent(name="Abc", notes="Echo Foxtrot", wbs="1.2.3", start_date="07/01", end_date="10/31")
+    plan = fit(60, content=content)
+    assert Zone.NOTES in shown(plan)
+    assert plan.dropped
+    assert not plan.notes_yielded
+
+
+@pytest.mark.parametrize("content", [replace(LONG_NOTES, name=""), replace(LONG_NOTES, notes="")])
+def test_there_is_nothing_to_give_way_without_both_name_and_notes(content):
+    assert not any(fit(t / 10.0, content=content).notes_yielded for t in range(4000, 10, -7))
 
 
 # ── The number icon ───────────────────────────────────────────────────────

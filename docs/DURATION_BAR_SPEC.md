@@ -1,8 +1,7 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phase 1 (`shared/duration_bar.py`) and phase 2
-(`renderers/duration_bar.py`, theme keys and checks) are built; no view uses
-them yet.
+Status: **approved**. Phases 1–3 are built. Blockplan draws the standard bar;
+the other views do not yet.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -127,6 +126,13 @@ Level 3:
 - After Level 4 or 5 frees width, fitting retries the text
   untruncated first, so freed width restores text before anything else is lost.
 
+**The notes give way before the name.** If Levels 1–5 cannot keep both, they run
+again without the notes. Everything else comes back, including a WBS or dates
+dropped while trying to keep the notes. The name is dropped only if it still does
+not fit. The bar keeps two rows, with the second row's text empty, and the
+details document reports that the notes were left off to keep the name. Notes
+that can stay still outrank the WBS and dates.
+
 WBS is also dropped before Level 4 if it cannot fit at 7pt and 70% after
 borrowing width.
 
@@ -139,6 +145,9 @@ layout reserves the icon's space so neighbors do not overlap it.
 
 - Borrowing works both ways. When the name and notes are short of room, side
   zones give up preferred width they are not using, before anything is squeezed.
+- Beside a name or notes, a side zone is never more than 6pt wider than its
+  contents. Without this, 5% of a very long bar leaves wide gaps between the
+  start date and icon and between the WBS and end date.
 - 2pt of padding inside each end and 2pt between columns are never squeezed.
 - An icon on its own uses no padding, so it extends past the bar only when it is
   longer than the bar at 70% squeeze. It is then drawn at natural width.
@@ -219,8 +228,10 @@ with the bar is below 3:1. A style rule's icon color is used as given. The
 Review each during its view's phase. Remove those the shared bar
 makes meaningless, since themes may not carry dead keys:
 `compact_plan.duration_line_width`, `compact_plan.duration_date_column_ratio`,
-`blockplan.duration_bar_height`, `gantt.bar_height` and
-`timeline.durations.icon_column_ratio`.
+`gantt.bar_height` and `timeline.durations.icon_column_ratio`.
+
+`blockplan.duration_bar_height` was retired in phase 3: a bar's height comes from
+its text sizes and row count. A theme that still sets it is rejected.
 
 ## 8. Notes on single-day events
 
@@ -257,13 +268,23 @@ as exceptions:
 
 Squeezing and date reformatting alone are not reported.
 
-`renderers.duration_bar.bar_exceptions` produces these entries. Reporting a
-repeated number arrives with number assignment in phase 3.
+`renderers.duration_bar.bar_exceptions` produces these entries.
+`repeated_number` reports a repeated number only where the bar's name is gone,
+so the number is what identifies it.
 
 ## Sample sheet
 
 `uv run python tools/duration_bar_sheet.py` draws the variants, each compression
 step and vertical bars to `output/durationbar_sheet/sheet.svg`.
+
+## Blockplan
+
+- A row is never shorter than one row of bar text plus `duration_row_gap` (or 5%
+  of the row when unset). Bars in rows past the lane section's height are not
+  drawn and are reported as having no height left.
+- `duration_row_gap` is the least space between stacked bars.
+- Row packing reserves the room an icon takes when it reaches past a short bar.
+- Bar rows come from `bar_rows`; `--includenotes` affects only single-day events.
 
 ## 11. Plan
 
@@ -275,9 +296,9 @@ reference corpus (`tools/refcorpus.sh render`). Afterwards, run
 |---|---|---|
 | 1 | Shared fitting engine: content and box size in, layout and level out. No drawing. | A test per level for both layouts, empty zones, borrowing, date reformatting, WBS and one-word names |
 | 2 | Shared SVG drawing in both orientations, theme keys, strict loader checks, regenerated demonstration theme | Geometry and theme loader tests; a sample sheet of the variants for visual review |
-| 3 | Timeline, horizontal and vertical (its current bar layout is the closest) | Timeline tests; visual review |
-| 4 | Compactplan, including taller bars, packing and key marks in the details document | Compactplan and details tests |
-| 5 | Blockplan | Blockplan tests |
+| 3 | Blockplan, and number assignment for every duration. Moved ahead of timeline because turning on bar dates overlapped its old drawing | Blockplan and number tests |
+| 4 | Timeline, horizontal and vertical (its current bar layout is the closest) | Timeline tests; visual review |
+| 5 | Compactplan, including taller bars, packing and key marks in the details document | Compactplan and details tests |
 | 6 | Weekly overhaul: segments, arrows and the one-row fallback | Multi-week, hidden-weekend and overflow tests |
 | 7 | Gantt and shared number assignment; move the progress line to the bar's bottom edge | Gantt bar, progress line, dependency and cross-page tests |
 | 8 | Remove `--includenotes`; apply `bar_rows` to single-day notes, including PIT; update the option catalog, gallery, style guide and user guide | Removed-flag and CLI tests |

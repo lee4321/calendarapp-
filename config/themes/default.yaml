@@ -115,7 +115,6 @@ blockplan:
   label_column_ratio: 0.05
   lane_label_align_h: end
   lane_split_ratio: 0.5
-  duration_bar_height: 18
   duration_row_gap: 5
 
 gantt:

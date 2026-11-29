@@ -173,7 +173,7 @@ def test_blockplan_without_swimlanes_draws_one_unlabeled_lane(tmp_path):
 
 
 def test_blockplan_duration_text_is_vertically_centred_on_the_bar(tmp_path):
-    """Start/end dates, task name and icon all centre on the bar's middle."""
+    """On a one-row bar the dates, task name and icon all centre on the bar's middle."""
     from config.config import get_font_path
     from renderers.text_utils import text_center_baseline
 
@@ -208,7 +208,7 @@ def test_blockplan_duration_text_is_vertically_centred_on_the_bar(tmp_path):
     for call in texts:
         expected = text_center_baseline(center_y, get_font_path(call["font"]), call["size"])
         assert abs(call["y"] - expected) < 1e-6
-    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-event-icon"]
+    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
     assert abs(icon["baseline_y"] - renderer._icon_baseline(center_y, icon["size"])) < 1e-6
 
 
@@ -435,14 +435,16 @@ def test_blockplan_weekends_zero_shows_only_weekdays_in_date_band(tmp_path):
 def test_blockplan_duration_notes_rendered_when_include_notes_enabled(tmp_path):
     output = tmp_path / "blockplan_duration_notes.svg"
     config = _base_config(output)
-    config.include_notes = True
+    update_theme(config, blockplan={"bar_rows": 2})
+    # Tall lanes, so a two-row bar has the height it needs.
+    set_fields(config, blockplan_lane_split_ratio=0.0)
     coords = BlockPlanLayout().calculate(config)
 
     events = [
         {
             "Task_Name": "Cutover Window",
             "Start": "20260210",
-            "End": "20260214",
+            "End": "20260320",
             "Notes": "Freeze changes",
             "Priority": 1,
             "Resource_Group": "dev",
@@ -1517,35 +1519,103 @@ def test_blockplan_every_heading_follows_the_timescale_alignment(tmp_path, align
     assert holidays["x"] == pytest.approx(month["x"])
 
 
-def _stacked_duration_bars(tmp_path, row_gap):
-    """Render three overlapping durations (three rows) in one lane; return bar rects top-down."""
-    config = _base_config(tmp_path / "blockplan_row_gap.svg")
+def _lane_of_bars(tmp_path, count=3, *, height=1224.0, row_gap=None, bar_rows=1, include_notes=False):
+    """Render *count* overlapping durations (a row each) in one lane; returns the renderer, config and bars."""
+    config = _base_config(tmp_path / "blockplan_rows.svg")
+    config.pageY = height
+    config.include_notes = include_notes
     set_fields(config, blockplan_swimlanes=[{"name": "Engineering", "match": {"resource_groups": ["dev"]}}])
     set_fields(config, blockplan_lane_split_ratio=0.0)
-    set_fields(config, blockplan_duration_bar_height=500.0)  # far taller than a row
     set_fields(config, blockplan_duration_row_gap=row_gap)
+    update_theme(config, blockplan={"bar_rows": bar_rows})
     coords = BlockPlanLayout().calculate(config)
     events = [
-        {"Task_Name": f"Bar {i}", "Start": "20260106", "End": "20260120", "Priority": 1, "Resource_Group": "dev"}
-        for i in range(3)
+        {
+            "Task_Name": f"Bar {i}",
+            "Start": "20260106",
+            "End": "20260320",
+            "Priority": 1,
+            "Resource_Group": "dev",
+            "Notes": f"Note {i}",
+            "Number_Icon": "darksquare-01",
+        }
+        for i in range(count)
     ]
     renderer = _CaptureBlockPlanRenderer()
     renderer.render(config, coords, events=events, db=_DummyDB())
     bars = sorted((c for c in renderer.rect_calls if c.get("css_class") == "ec-duration-bar"), key=lambda c: c["y"])
-    assert len(bars) == 3
-    return bars
+    return renderer, config, bars
 
 
-def test_blockplan_duration_row_gap_sets_space_between_stacked_bars(tmp_path):
-    bars = _stacked_duration_bars(tmp_path, row_gap=6.0)
+def _bar_heights(config, rows):
+    from renderers.duration_bar import bar_appearance
+    from shared.duration_bar import bar_height
+
+    return bar_height(rows, bar_appearance(config, None, "white").style)
+
+
+def _kinds(renderer):
+    return [e.kind for e in renderer.details_record.exceptions]
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_blockplan_bar_height_comes_from_its_text_and_row_count(tmp_path, rows):
+    renderer, config, bars = _lane_of_bars(tmp_path, bar_rows=rows)
+    assert [b["h"] for b in bars] == pytest.approx([_bar_heights(config, rows)] * 3)
+    assert ("Note 0" in renderer.text_values) == (rows == 2)
+
+
+def test_blockplan_notes_follow_bar_rows_not_include_notes(tmp_path):
+    renderer, _config, _bars = _lane_of_bars(tmp_path, bar_rows=1, include_notes=True)
+    assert "Note 0" not in renderer.text_values
+
+
+def test_blockplan_row_gap_keeps_at_least_that_space_between_bars(tmp_path):
+    _renderer, config, bars = _lane_of_bars(tmp_path, 30, row_gap=6.0)
+    assert len(bars) > 3
     for upper, lower in pairwise(bars):
-        assert lower["y"] - (upper["y"] + upper["h"]) == pytest.approx(6.0)
+        assert lower["y"] - (upper["y"] + upper["h"]) >= 6.0 - 1e-6
+    assert all(b["h"] == pytest.approx(_bar_heights(config, 1)) for b in bars)
 
 
-def test_blockplan_duration_row_gap_unset_keeps_95_percent_row_fill(tmp_path):
-    bars = _stacked_duration_bars(tmp_path, row_gap=None)
-    row_h = bars[1]["y"] - bars[0]["y"]
-    assert bars[0]["h"] == pytest.approx(row_h * 0.95)
+def test_blockplan_two_row_bars_fall_back_to_one_when_rows_are_short(tmp_path):
+    # Enough bars that a row holds one line of text but not two.
+    renderer, config, bars = _lane_of_bars(tmp_path, 60, bar_rows=2)
+    assert len(bars) == 60
+    assert all(b["h"] == pytest.approx(_bar_heights(config, 1)) for b in bars)
+    assert _kinds(renderer).count("row_fallback") == 60
+
+
+def test_blockplan_reports_bars_its_lane_has_no_height_for(tmp_path):
+    renderer, config, bars = _lane_of_bars(tmp_path, 40, height=300.0)
+    assert 0 < len(bars) < 40
+    assert all(b["h"] == pytest.approx(_bar_heights(config, 1)) for b in bars)
+    for upper, lower in pairwise(bars):
+        assert upper["y"] + upper["h"] <= lower["y"] + 1e-6
+    assert _kinds(renderer).count("bar_no_room") == 40 - len(bars)
+    assert len(renderer.details_record.events) == 40
+
+
+def test_blockplan_short_bars_reserve_room_for_the_icon_reaching_past_them(tmp_path):
+    """Back-to-back one-day-wide bars narrower than the icon go on separate rows."""
+    config = _base_config(tmp_path / "blockplan_overhang.svg")
+    config.adjustedstart, config.adjustedend = "20260101", "20261231"
+    set_fields(config, blockplan_swimlanes=[{"name": "Engineering", "match": {"resource_groups": ["dev"]}}])
+    coords = BlockPlanLayout().calculate(config)
+    events = [
+        {"Task_Name": name, "Start": start, "End": end, "Resource_Group": "dev", "Number_Icon": number}
+        for name, start, end, number in (
+            ("First", "20260105", "20260106", "darksquare-01"),
+            ("Second", "20260107", "20260108", "darksquare-01"),
+        )
+    ]
+    renderer = _CaptureBlockPlanRenderer()
+    renderer.render(config, coords, events, _DummyDB())
+
+    first, second = [c for c in renderer.rect_calls if c.get("css_class") == "ec-duration-bar"]
+    assert first["w"] < config.theme_v3.durations.icon_size
+    assert first["y"] != second["y"]
+    assert {"icon_overhang", "number_substituted", "number_repeated"} <= set(_kinds(renderer))
 
 
 def _heading_cells(tmp_path, band_ratio):

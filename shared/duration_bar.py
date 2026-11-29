@@ -22,6 +22,10 @@ The compression levels, each used only when the one before does not fit:
 and below those, the icon alone, centred on a bar narrower than itself.
 After a drop at level 4 or 5 the text is tried in full again before it is
 squeezed or cut.
+
+The notes give way before the name does.  When levels 1-5 cannot keep both,
+they are run again without the notes, with everything else back, and only
+then does the name go.  The bar keeps its two rows, the second one empty.
 """
 
 from __future__ import annotations
@@ -164,6 +168,9 @@ class BarStyle:
     #: Clear space inside each end of the bar, and between neighbouring columns.  Never squeezed.
     padding: float = 2.0
     gap: float = 2.0
+    #: Most a side zone's preferred width may exceed its contents, so a long bar
+    #: keeps its dates, icon and WBS together at the ends.
+    max_slack: float = 6.0
 
     def __post_init__(self) -> None:
         for key in ("name_size", "notes_size", "date_size", "wbs_size"):
@@ -176,6 +183,9 @@ class BarStyle:
 @dataclass(frozen=True)
 class ZoneWidths:
     """Preferred starting widths, as shares of the bar's length.
+
+    Beside a name or notes, a width is also capped at its contents plus
+    :attr:`BarStyle.max_slack`.
 
     The name and notes take what the others leave, so they have no share of
     their own.  A stacked column takes the larger share of its two zones.
@@ -214,6 +224,8 @@ class BarPlan:
     #: The one horizontal scale every item on the bar is drawn at.
     squeeze: float
     zones: tuple[ZonePlacement, ...]
+    #: The notes were left off so that the name could stay.
+    notes_yielded: bool = False
     #: Zones that had content and are not drawn.
     dropped: frozenset[Zone] = frozenset()
     truncated: frozenset[Zone] = frozenset()
@@ -313,8 +325,8 @@ class _Fitter:
     def allocate(self, values: Mapping[Zone, str], squeeze: float) -> list[ZonePlacement]:
         """Lay out *values*, which must fit at *squeeze*.
 
-        Side columns start at their preferred widths and the name column takes
-        the rest.  When the name column is then too narrow for its text, or a
+        Side columns start at their preferred widths, held within
+        ``max_slack`` of their contents, and the name column takes the rest.  When the name column is then too narrow for its text, or a
         side column for its contents, width moves from whatever each of the
         others is not using.
         """
@@ -323,12 +335,16 @@ class _Fitter:
         needs = [width * squeeze for _zones, width in columns]
         sizes: list[float] = []
         text_at: int | None = None
+        # With no name to give it to, spare width is not worth reclaiming.
+        named = any(zones[0] in _TEXT_ZONES for zones, _width in columns)
         for i, (zones, _width) in enumerate(columns):
             if zones[0] in _TEXT_ZONES:
                 text_at = i
                 sizes.append(0.0)
             else:
                 preferred = max(self.widths.of(z) for z in zones) * self.length
+                if named:
+                    preferred = min(preferred, needs[i] + self.style.max_slack)
                 sizes.append(max(preferred, needs[i]))
         if text_at is not None:
             sizes[text_at] = max(needs[text_at], space - sum(sizes))
@@ -476,33 +492,48 @@ def fit_bar(
             vertical=vertical,
         )
 
-    # Unpadded dates come before any squeezing.
-    if fitter.squeeze_for(fitter.values) < 1.0:
-        compacted = fitter.compact_dates()
+    def text_plan(items: Mapping[Zone, str]) -> BarPlan | None:
+        """Levels 1-5 on *items*: the plan keeping the name, or None."""
+        nonlocal compacted
+        fitter.values = dict(items)
+        compacted = False
+        # Unpadded dates come before any squeezing.
+        if fitter.squeeze_for(fitter.values) < 1.0:
+            compacted = fitter.compact_dates()
 
-    # A WBS too wide for the bar even without the name goes first, so it
-    # does not get the name cut on its way to level 4.
-    if Zone.WBS in fitter.values:
-        sides = {z: v for z, v in fitter.values.items() if z not in _TEXT_ZONES}
-        if fitter.squeeze_for(sides) < MIN_SQUEEZE - _EPSILON:
-            without = {z: v for z, v in sides.items() if z is not Zone.WBS}
-            if fitter.squeeze_for(without) >= MIN_SQUEEZE - _EPSILON:
-                del fitter.values[Zone.WBS]
+        # A WBS too wide for the bar even without the name goes first, so it
+        # does not get the name cut on its way to level 4.
+        if Zone.WBS in fitter.values:
+            sides = {z: v for z, v in fitter.values.items() if z not in _TEXT_ZONES}
+            if fitter.squeeze_for(sides) < MIN_SQUEEZE - _EPSILON:
+                without = {z: v for z, v in sides.items() if z is not Zone.WBS}
+                if fitter.squeeze_for(without) >= MIN_SQUEEZE - _EPSILON:
+                    del fitter.values[Zone.WBS]
 
-    deepest = Level.FULL
-    for drop_level, drops in ((None, ()), (Level.NO_WBS, (Zone.WBS,)), (Level.NO_DATES, _DATE_ZONES)):
-        if drop_level is not None:
-            if not any(z in fitter.values for z in drops):
-                continue
-            for zone in drops:
-                fitter.values.pop(zone, None)
-            deepest = drop_level
-        result = fitter.try_text_levels()
-        if result is not None:
-            level, squeeze, values, truncated = result
-            if Zone.WBS in offered and Zone.WBS not in values:
-                deepest = max(deepest, Level.NO_WBS)
-            return plan(max(level, deepest), squeeze, values, truncated)
+        deepest = Level.FULL
+        for drop_level, drops in ((None, ()), (Level.NO_WBS, (Zone.WBS,)), (Level.NO_DATES, _DATE_ZONES)):
+            if drop_level is not None:
+                if not any(z in fitter.values for z in drops):
+                    continue
+                for zone in drops:
+                    fitter.values.pop(zone, None)
+                deepest = drop_level
+            result = fitter.try_text_levels()
+            if result is not None:
+                level, squeeze, values, truncated = result
+                if Zone.WBS in items and Zone.WBS not in values:
+                    deepest = max(deepest, Level.NO_WBS)
+                return plan(max(level, deepest), squeeze, values, truncated)
+        return None
+
+    items = dict(fitter.values)
+    kept = text_plan(items)
+    if kept is not None:
+        return kept
+    if Zone.NAME in items and Zone.NOTES in items:
+        without_notes = text_plan({z: v for z, v in items.items() if z is not Zone.NOTES})
+        if without_notes is not None:
+            return replace(without_notes, notes_yielded=True)
 
     return _fit_icon(fitter, offered, plan)
 
