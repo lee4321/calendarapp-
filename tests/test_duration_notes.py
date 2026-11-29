@@ -17,7 +17,7 @@ from band_helpers import update_theme
 from config.config import create_calendar_config, setfontsizes
 from config.role_styles import role_text
 from config.theme_loader import load_theme
-from renderers.details_record import DetailsRecord
+from renderers.details_record import KIND_ROW_FALLBACK, DetailsRecord
 from renderers.duration_bar import bar_appearance
 from shared.data_models import Event
 from shared.duration_bar import bar_height
@@ -344,3 +344,52 @@ def test_event_notes_show_with_two_rows(rows):
     assert bool(notes) == (rows == 2)
     if notes:
         assert (notes[0]["font_name"], notes[0]["fill"]) == ("JuliaMono-RegularItalic", "red")
+
+
+@pytest.mark.parametrize(("occupied", "taken"), [((1,), 0), ((0, 2), 1)])
+def test_an_event_without_two_free_rows_falls_back_to_one(occupied, taken):
+    config = _config(rows=2)
+    day = "20260303"
+    event = _event("Build API", day, day, notes="Owner: platform team")
+    renderer = _CaptureDurationRenderer()
+    renderer.details_record = DetailsRecord("weekly", [event])
+    coords = _rowcoords(config, [day], slots=3)
+    for slot in occupied:
+        _occupy(coords, [day], slot)
+
+    placed, had_overflow = renderer._place_event_and_notes(config, coords, event, day)
+
+    assert not had_overflow
+    assert _used(placed, day) == {*occupied, taken}
+    assert renderer.texts("Build API")
+    assert not renderer.texts("Owner: platform team")
+    assert [e.kind for e in renderer.details_record.exceptions] == [KIND_ROW_FALLBACK]
+
+
+def test_an_event_with_notes_passes_over_a_lone_free_row_for_a_pair():
+    config = _config(rows=2)
+    day = "20260303"
+    event = _event("Build API", day, day, notes="Owner: platform team")
+    renderer = _CaptureDurationRenderer()
+    coords = _rowcoords(config, [day], slots=4)
+    _occupy(coords, [day], 1)
+
+    placed, had_overflow = renderer._place_event_and_notes(config, coords, event, day)
+
+    assert not had_overflow
+    assert _used(placed, day) == {1, 2, 3}
+    assert renderer.texts("Owner: platform team")
+
+
+def test_an_event_with_no_free_row_overflows():
+    config = _config(rows=2)
+    day = "20260303"
+    renderer = _CaptureDurationRenderer()
+    coords = _rowcoords(config, [day], slots=2)
+    _occupy(coords, [day], 0)
+    _occupy(coords, [day], 1)
+
+    _placed, had_overflow = renderer._place_event_and_notes(config, coords, _event("Build API", day, day), day)
+
+    assert had_overflow
+    assert not renderer.text_draws

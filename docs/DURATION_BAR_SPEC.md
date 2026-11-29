@@ -254,7 +254,8 @@ show notes: 2 shows them and 1 does not. Single-day events do not use zones or
 compression.
 
 - **Weekly:** an event with notes takes two day box rows. Without two free rows
-  together it overflows; it does not fall back to one row as a duration bar does.
+  together it falls back to one, as a duration bar does: the notes are left off
+  and the details document says so. With no free row it overflows.
 - **Blockplan:** notes are drawn under the event's name.
 - **Timeline:** callouts show notes and are sized for them. Before phase 8 they
   showed notes whether or not the flag was given, so at the default of one row

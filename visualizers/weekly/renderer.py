@@ -21,7 +21,7 @@ from config.config import (
     weekend_style_is_workweek,
     weekend_style_starts_sunday,
 )
-from renderers.details_record import DRAWN_PARTIAL
+from renderers.details_record import DRAWN_PARTIAL, KIND_ROW_FALLBACK
 from renderers.duration_bar import (
     BarAppearance,
     bar_appearance,
@@ -1161,6 +1161,9 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         """
         Place event text and notes on calendar.
 
+        Notes take the row under the name.  Without two free rows together
+        the event falls back to the first free row and leaves them off.
+
         Args:
             config: Calendar configuration
             row_coords: Row coordinate tracking dict
@@ -1170,129 +1173,53 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         Returns:
             Tuple of (updated row_coords, had_overflow)
         """
-        rownotfound = True
-        numofrows = len(row_coords[daykey])
-
-        for rownumber in row_coords[daykey]:
-            (X, Y, Width, Height, textx, texty, iconx, icony, used) = row_coords[daykey][rownumber]
-
-            if not used:
-                has_notes = bool(t.notes and str(t.notes).strip())
-                if shows_event_notes(config, "weekly") and has_notes:
-                    if (rownumber + 1) < numofrows:
-                        nrow = rownumber + 1
-                        (
-                            nX,
-                            nY,
-                            nWidth,
-                            nHeight,
-                            ntextx,
-                            ntexty,
-                            niconx,
-                            nicony,
-                            nused,
-                        ) = row_coords[daykey][nrow]
-
-                        if not nused:
-                            self._place_event_text(
-                                config,
-                                t.task_name,
-                                textx,
-                                texty,
-                                Width,
-                                Height,
-                                iconx,
-                                icony,
-                                t,
-                            )
-                            row_coords[daykey][rownumber] = (
-                                X,
-                                Y,
-                                Width,
-                                Height,
-                                textx,
-                                texty,
-                                iconx,
-                                icony,
-                                True,
-                            )
-
-                            # Place notes — start at the same X as the event
-                            # name: after the icon column when an icon is shown,
-                            # or at the icon-column left edge when there is none.
-                            notes_x = ntextx if t.icon else niconx
-                            notes_max_w = nWidth - (ntextx - niconx) if t.icon else nWidth
-                            _ts_notes = config.get_text_style("ec-event-notes")
-                            tk_notes = self._tk("text:event_notes")
-                            _ev_style = StyleEngine(_weekly_style_rules(config)).evaluate_event(t)
-                            n_font, n_size, n_color, n_opacity = _ev_style.text_override(
-                                "event_notes",
-                                font=tk_notes.get("font") or _ts_notes.font,
-                                font_size=tk_notes.get("size") or _ts_notes.size,
-                                color=tk_notes.get("color") or _ts_notes.color,
-                                opacity=self._tk_opacity("text:event_notes", _ts_notes),
-                            )
-                            self._draw_text(
-                                notes_x,
-                                nicony,
-                                str(t.notes),
-                                n_font,
-                                n_size,
-                                fill=n_color,
-                                fill_opacity=n_opacity,
-                                max_width=notes_max_w,
-                                css_class="ec-event-notes",
-                            )
-
-                            row_coords[daykey][nrow] = (
-                                nX,
-                                nY,
-                                nWidth,
-                                nHeight,
-                                ntextx,
-                                ntexty,
-                                niconx,
-                                nicony,
-                                True,
-                            )
-                            rownotfound = False
-                            break
-                    else:
-                        continue
-                else:
-                    self._place_event_text(
-                        config,
-                        t.task_name,
-                        textx,
-                        texty,
-                        Width,
-                        Height,
-                        iconx,
-                        icony,
-                        t,
-                    )
-                    row_coords[daykey][rownumber] = (
-                        X,
-                        Y,
-                        Width,
-                        Height,
-                        textx,
-                        texty,
-                        iconx,
-                        icony,
-                        True,
-                    )
-                    rownotfound = False
-                    break
-
-            rownotfound = True
-            continue
-
-        if rownotfound:
+        has_notes = bool(t.notes and str(t.notes).strip())
+        wants_notes = has_notes and shows_event_notes(config, "weekly")
+        slot_ids = self._free_slots([daykey], row_coords, 2) if wants_notes else None
+        if slot_ids is None:
+            slot_ids = self._free_slots([daykey], row_coords, 1)
+        if slot_ids is None:
             self._process_overflow(config, config.CalendarCoord, t, daykey)
             return row_coords, True
 
-        return row_coords, False
+        (_X, _Y, Width, Height, textx, texty, iconx, icony, _used) = row_coords[daykey][slot_ids[0]]
+        self._place_event_text(config, t.task_name, textx, texty, Width, Height, iconx, icony, t)
+
+        if len(slot_ids) == 2:
+            self._place_event_notes(config, row_coords[daykey][slot_ids[1]], t)
+        elif wants_notes:
+            record_bar_notices(self, t, [(KIND_ROW_FALLBACK, "no height for two rows; notes left off")])
+
+        return self._mark_rows_used([daykey], row_coords, slot_ids), False
+
+    def _place_event_notes(self, config: CalendarConfig, row: tuple, t: Event) -> None:
+        """Draw *t*'s notes in the day box *row* under its name."""
+        (_X, _Y, nWidth, _Height, ntextx, _ntexty, niconx, nicony, _used) = row
+        # Start at the same X as the event name: after the icon column when an
+        # icon is shown, or at the icon-column left edge when there is none.
+        notes_x = ntextx if t.icon else niconx
+        notes_max_w = nWidth - (ntextx - niconx) if t.icon else nWidth
+        _ts_notes = config.get_text_style("ec-event-notes")
+        tk_notes = self._tk("text:event_notes")
+        _ev_style = StyleEngine(_weekly_style_rules(config)).evaluate_event(t)
+        n_font, n_size, n_color, n_opacity = _ev_style.text_override(
+            "event_notes",
+            font=tk_notes.get("font") or _ts_notes.font,
+            font_size=tk_notes.get("size") or _ts_notes.size,
+            color=tk_notes.get("color") or _ts_notes.color,
+            opacity=self._tk_opacity("text:event_notes", _ts_notes),
+        )
+        self._draw_text(
+            notes_x,
+            nicony,
+            str(t.notes),
+            n_font,
+            n_size,
+            fill=n_color,
+            fill_opacity=n_opacity,
+            max_width=notes_max_w,
+            css_class="ec-event-notes",
+        )
 
     def _mark_rows_used(
         self,
