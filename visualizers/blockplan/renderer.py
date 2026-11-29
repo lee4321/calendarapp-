@@ -31,6 +31,7 @@ token (`_tk`) → element style (``config.get_*_style``) → legacy
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -38,13 +39,26 @@ import arrow
 import drawsvg
 
 from config import role_styles
-from config.config import get_font_path, resolve_continuation_icon
+from config.config import get_font_path
+from renderers.details_record import KIND_BAR_NO_ROOM
+from renderers.duration_bar import (
+    bar_appearance,
+    bar_content,
+    bar_exceptions,
+    bar_rows,
+    draw_duration_bar,
+    plan_bar,
+    record_bar_notices,
+    repeated_number,
+    shows_event_notes,
+)
 from renderers.svg_base import BaseSVGRenderer
-from renderers.text_utils import string_width, text_center_baseline
+from renderers.text_utils import string_width
 from renderers.timescale import ScaleContext, draw_cells, draw_headings, draw_vfills, draw_vlines, plan_rows
 from renderers.today_line import draw_today
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date, visible_days
+from shared.duration_bar import bar_height, rows_for_height
 from shared.item_order import TYPE_TOKENS, sort_events, sort_key_for_stable
 from shared.palettes import event_colors
 from shared.rule_engine import StyleEngine, StyleResult
@@ -188,6 +202,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
         # ── swimlanes ─────────────────────────────────────────────────────────
         self._event_palette = event_colors(theme, db, config.get_text_style("ec-event-name").color)
         self._duration_group_colors = self._wbs_group_colors(config, event_objects, self._event_palette)
+        self._number_counts = Counter(e.number_icon for e in event_objects if e.number_icon)
         for group, group_color in self._duration_group_colors.items():
             self._note_color(group_color, group, "wbs group")
         self._note_visible_days(day.strftime("%Y%m%d") for day in visible_days)
@@ -521,9 +536,12 @@ class BlockPlanRenderer(BaseSVGRenderer):
         lane_bottom: float,
         wbs_group_depth: int = 0,
         order: list[str | dict[str, Any]] | None = None,
+        reach: dict[int, tuple[float, float]] | None = None,
     ) -> list[tuple[Event, int]]:
         """Row packing for duration bars: each bar takes the first row
         where it overlaps no bar (dates compare as YYYYMMDD strings).
+        With ``reach`` (see `_bar_reach`), bars must also stay clear of the
+        room their neighbours take along the row.
         Returns (event, row_index) pairs; row count drives the per-row
         height in `_draw_lane_durations`.
 
@@ -568,19 +586,25 @@ class BlockPlanRenderer(BaseSVGRenderer):
         else:
             ordered = sorted(events, key=item_key)
 
-        row_spans: list[list[tuple[str, str]]] = []
+        reach = reach or {}
+
+        def clash(event: Event, other: Event) -> bool:
+            if event.start <= other.end and other.start <= event.end:
+                return True
+            mine, theirs = reach.get(id(event)), reach.get(id(other))
+            return bool(mine and theirs and mine[0] < theirs[1] - 1e-6 and theirs[0] < mine[1] - 1e-6)
+
+        row_spans: list[list[Event]] = []
         leader_rows: dict[str, int] = {}
         placed: list[tuple[Event, int]] = []
         for event in ordered:
             group = groups.get(id(event), "")
             row = leader_rows.get(group, -1) + 1 if group and not is_leader(event) else 0
-            while row < len(row_spans) and any(
-                event.start <= span_end and span_start <= event.end for span_start, span_end in row_spans[row]
-            ):
+            while row < len(row_spans) and any(clash(event, other) for other in row_spans[row]):
                 row += 1
             while len(row_spans) <= row:
                 row_spans.append([])
-            row_spans[row].append((event.start, event.end))
+            row_spans[row].append(event)
             if is_leader(event):
                 leader_rows[group] = max(leader_rows.get(group, -1), row)
             placed.append((event, row))
@@ -740,6 +764,13 @@ class BlockPlanRenderer(BaseSVGRenderer):
                         lane_bottom,
                         int(config.theme_v3.durations.wbs_group_depth),
                         config.theme_v3.events.item_placement_order,
+                        reach=self._bar_reach(
+                            config,
+                            durations,
+                            Span(visible_days, timeline_x, timeline_x + timeline_w),
+                            start,
+                            end,
+                        ),
                     )
                     dur_row_count = max((r for _, r in dur_placed), default=0) + 1
                     evt_row_count = (
@@ -853,6 +884,44 @@ class BlockPlanRenderer(BaseSVGRenderer):
                     bottom=lane_bottom,
                 )
 
+    @staticmethod
+    def _bar_x(span: Span, event: Event, start: date, end: date) -> tuple[float, float] | None:
+        """The x extent of *event*'s bar within ``start``..``end``; None when it has none."""
+        try:
+            ev_start = arrow.get(event.start, "YYYYMMDD").date()
+            ev_end = arrow.get(event.end, "YYYYMMDD").date()
+        except Exception:
+            return None
+        if ev_end < start or ev_start > end:
+            return None
+        x0 = span.boundary(max(ev_start, start))
+        x1 = span.boundary(min(ev_end, end) + timedelta(days=1))
+        return (x0, x1) if x1 > x0 else None
+
+    def _bar_reach(
+        self,
+        config: CalendarConfig,
+        events: list[Event],
+        span: Span,
+        start: date,
+        end: date,
+    ) -> dict[int, tuple[float, float]]:
+        """The room each bar takes along its row, by ``id(event)``.
+
+        A bar shorter than its icon draws the icon past both ends, so it
+        needs that much clear of its neighbours.
+        """
+        icon_size = bar_appearance(config, None, "white").style.icon_size
+        reach: dict[int, tuple[float, float]] = {}
+        for event in events:
+            extent = self._bar_x(span, event, start, end)
+            if extent is None:
+                continue
+            x0, x1 = extent
+            overhang = max(0.0, (icon_size - (x1 - x0)) / 2.0)
+            reach[id(event)] = (x0 - overhang, x1 + overhang)
+        return reach
+
     def _draw_lane_durations(
         self,
         *,
@@ -866,393 +935,83 @@ class BlockPlanRenderer(BaseSVGRenderer):
         top: float,
         bottom: float,
     ) -> None:
-        """Draw one lane section's duration bars with name/notes/dates.
+        """Draw one lane section's duration bars as standard duration bars.
 
-        Bars are packed into rows (`_duration_rows`), clamped to the
-        visible range with continuation icons when an event extends
-        beyond it, and labeled inside or beside the bar depending on
-        available width.
+        Bars are packed into rows (`_duration_rows`) and clamped to the
+        visible range.  A row is never made too short for one row of bar
+        text: bars in rows past the section's height are reported instead
+        of drawn.  A bar the theme gives two rows falls back to one where
+        its row is not tall enough.
         """
         if not events:
             return
+        span = Span(visible_days, timeline_x, timeline_x + timeline_w)
         rows = self._duration_rows(
             events,
             top,
             bottom,
             int(config.theme_v3.durations.wbs_group_depth),
             config.theme_v3.events.item_placement_order,
+            reach=self._bar_reach(config, events, span, start, end),
         )
-        max_row = max((r for _, r in rows), default=0)
-        row_count = max(1, max_row + 1)
-        row_h = (bottom - top) / row_count
+        row_count = max((r for _, r in rows), default=0) + 1
+        section_h = bottom - top
+
         # Bars are centred in their rows, so the space between adjacent rows'
-        # bars is row_h - bar_h.  A configured row gap caps bar_h to keep it.
-        row_gap = config.theme_v3.blockplan.duration_row_gap
-        if row_gap is None:
-            bar_h = min(float(config.theme_v3.blockplan.duration_bar_height), row_h * 0.95)
-        else:
-            bar_h = max(
-                0.5, min(float(config.theme_v3.blockplan.duration_bar_height), row_h - max(0.0, float(row_gap)))
-            )
+        # bars is row_h - bar_h.  Without a configured gap a bar may take 95%.
+        gap = config.theme_v3.blockplan.duration_row_gap
 
-        span = Span(visible_days, timeline_x, timeline_x + timeline_w)
+        def room(row_h: float) -> float:
+            return row_h * 0.95 if gap is None else row_h - max(0.0, float(gap))
+
+        one_row = bar_height(1, bar_appearance(config, None, "white").style)
+        least_row_h = one_row / 0.95 if gap is None else one_row + max(0.0, float(gap))
+        capacity = min(row_count, int((section_h + 1e-6) // least_row_h))
+        row_h = section_h / capacity if capacity else 0.0
+
+        requested = bar_rows(config, "blockplan")
+        palette_default = config.get_text_style("ec-event-name").color
         for event, row in rows:
-            try:
-                ev_start = arrow.get(event.start, "YYYYMMDD").date()
-                ev_end = arrow.get(event.end, "YYYYMMDD").date()
-            except Exception:
+            extent = self._bar_x(span, event, start, end)
+            if extent is None:
                 continue
-            if ev_end < start or ev_start > end:
+            x0, x1 = extent
+            ev_start = arrow.get(event.start, "YYYYMMDD").date()
+            ev_end = arrow.get(event.end, "YYYYMMDD").date()
+
+            palette = self._event_palette or [palette_default]
+            group_colors: dict[str, str] = getattr(self, "_duration_group_colors", {})
+            group_color = group_colors.get(wbs_group(event.wbs, int(config.theme_v3.durations.wbs_group_depth)))
+            fallback = group_color or event.color or palette[event.priority % len(palette)]
+            style_engine = getattr(self, "_style_engine", None)
+            rule = style_engine.evaluate_event(event) if style_engine is not None else StyleResult()
+            appearance = bar_appearance(config, rule, fallback)
+
+            rows_fit = rows_for_height(requested, room(row_h), appearance.style) if row < capacity else 0
+            if not rows_fit:
+                record_bar_notices(self, event, [(KIND_BAR_NO_ROOM, "its lane has no height left for another row")])
                 continue
-            draw_start = max(ev_start, start)
-            draw_end = min(ev_end, end)
-            x0 = span.boundary(draw_start)
-            x1 = span.boundary(draw_end + timedelta(days=1))
-            w = max(2.0, x1 - x0)
-            if x1 <= x0:
-                continue
-            has_notes = bool(event.notes and str(event.notes).strip())
-            weekly_style_with_notes = bool(config.include_notes and has_notes)
 
-            tk_event_name = self._tk("text:event_name")
-            tk_event_notes = self._tk("text:event_notes")
-            tk_dur_box = self._tk("box:duration")
-            if weekly_style_with_notes:
-                notes_font_size = float(tk_event_notes.get("size"))
-            y = top + (row * row_h) + ((row_h - bar_h) / 2.0)
-
-            _dur_bar_style = config.get_line_style("ec-duration-bar")
-            _event_name_style = config.get_text_style("ec-event-name")
-            _event_notes_style = config.get_text_style("ec-event-notes")
-            _palette = self._event_palette or [_event_name_style.color]
-            _group_colors: dict[str, str] = getattr(self, "_duration_group_colors", {})
-            _group_color = _group_colors.get(wbs_group(event.wbs, int(config.theme_v3.durations.wbs_group_depth)))
-            color = _group_color or event.color or _palette[event.priority % len(_palette)]
-            _style_engine = getattr(self, "_style_engine", None)
-            _sr = _style_engine.evaluate_event(event) if _style_engine is not None else StyleResult()
-            if _sr.fill_color:
-                color = _sr.fill_color
-            _dur_stroke_color = tk_dur_box.get("stroke") or _dur_bar_style.color
-            _dur_stroke_dash = tk_dur_box.get("dasharray") or _dur_bar_style.dasharray
-            # A theme without box:duration opacities/width gets the old built-ins.
-            _dur_fill_opacity = tk_dur_box.get("fill_opacity")
-            if _dur_fill_opacity is None:
-                _dur_fill_opacity = 0.35
-            _dur_stroke_opacity = tk_dur_box.get("stroke_opacity")
-            if _dur_stroke_opacity is None:
-                _dur_stroke_opacity = 0.9
-            _dur_stroke_width = tk_dur_box.get("stroke_width")
-            if _dur_stroke_width is None:
-                _dur_stroke_width = 1.0
-            rect_kwargs = _sr.rect_overrides(
-                fill=color,
-                fill_opacity=_dur_fill_opacity,
-                stroke=_dur_stroke_color,
-                stroke_opacity=float(_dur_stroke_opacity),
-                stroke_width=float(_dur_stroke_width),
-                stroke_dasharray=_dur_stroke_dash,
+            continues_before = ev_start < start
+            continues_after = ev_end > end
+            content = bar_content(
+                config,
+                event,
+                continues_before=continues_before,
+                continues_after=continues_after,
+                icon=rule.icon if rule.icon is not None else event.icon,
+                number_icon=event.number_icon,
             )
-            self._draw_rect(
-                x0,
-                y,
-                w,
-                bar_h,
-                css_class="ec-duration-bar",
-                **rect_kwargs,
-            )
+            plan = plan_bar(config, content, appearance, x1 - x0, rows_fit)
+            height = bar_height(rows_fit, appearance.style)
+            y = top + (row * row_h) + ((row_h - height) / 2.0)
 
-            continues_left = ev_start < start
-            continues_right = ev_end > end
-            self._note_lane_bar(event, color, _sr, _group_color, continues_left, continues_right)
-            if (continues_left or continues_right) and bool(config.theme_v3.continuation.show):
-                cont_h = min(
-                    float(config.theme_v3.continuation.icon_height),
-                    bar_h,
-                )
-                cont_color_cfg = config.theme_v3.continuation.icon_color
-                cont_color = cont_color_cfg if cont_color_cfg else color
-                cont_baseline = y + bar_h * 0.5 + cont_h * 0.3
-                with self._event_scope(event):
-                    if continues_left:
-                        self._draw_icon_svg(
-                            resolve_continuation_icon(
-                                config.theme_v3.continuation.icon_before,
-                                "horizontal",
-                                "arrow-left",
-                            ),
-                            x0,
-                            cont_baseline,
-                            cont_h,
-                            anchor="start",
-                            color=cont_color,
-                            css_class="ec-duration-icon",
-                            details_role="continuation_before",
-                        )
-                    if continues_right:
-                        self._draw_icon_svg(
-                            resolve_continuation_icon(
-                                config.theme_v3.continuation.icon_after,
-                                "horizontal",
-                                "arrow-right",
-                            ),
-                            x0 + w,
-                            cont_baseline,
-                            cont_h,
-                            anchor="end",
-                            color=cont_color,
-                            css_class="ec-duration-icon",
-                            details_role="continuation_after",
-                        )
-            has_dates = bool(config.theme_v3.durations.dates.show_start or config.theme_v3.durations.dates.show_end)
-            _dur_date_style = config.get_text_style("ec-duration-date")
-            tk_dur_date = self._tk("text:duration_date")
-            if has_dates:
-                date_font_size = float(tk_dur_date.get("size"))
-                date_color = tk_dur_date.get("color") or _dur_date_style.color
-                date_fmt = config.theme_v3.durations.dates.format
-                date_font = tk_dur_date.get("font") or _dur_date_style.font
-                date_font, _, date_color, date_opacity = _sr.text_override(
-                    "duration_start_date",
-                    font=date_font,
-                    color=date_color,
-                    opacity=self._tk_opacity("text:duration_date", _dur_date_style),
-                )
-                try:
-                    _dur_date_font_path = get_font_path(date_font)
-                except Exception:
-                    _dur_date_font_path = ""
-                # Dates sit vertically centred on the bar.
-                bar_center_y = y + bar_h / 2.0
-                date_baseline_y = (
-                    text_center_baseline(bar_center_y, _dur_date_font_path, date_font_size)
-                    if _dur_date_font_path
-                    else bar_center_y + date_font_size * 0.35
-                )
-            dur_text_color = tk_event_name.get("color") or _event_name_style.color
-            dur_notes_color = tk_event_notes.get("color") or _event_notes_style.color
-            _dur_notes_font_name = tk_event_notes.get("font") or _event_notes_style.font
-            _dur_name_font, _, dur_text_color, dur_text_opacity = _sr.text_override(
-                "duration_name",
-                font=tk_event_name.get("font") or _event_name_style.font,
-                color=dur_text_color,
-                opacity=self._tk_opacity("text:event_name", _event_name_style),
-            )
-            _dur_notes_font_name, _, dur_notes_color, dur_notes_opacity = _sr.text_override(
-                "duration_notes",
-                font=_dur_notes_font_name,
-                color=dur_notes_color,
-                opacity=self._tk_opacity("text:event_notes", _event_notes_style),
-            )
-            show_icon = bool(config.theme_v3.durations.show_icons) and bool(event.icon)
-            event_icon_to_draw = _sr.icon if _sr.icon is not None else event.icon
-            event_icon_color = _sr.icon_color or dur_text_color
+            self._note_lane_bar(event, appearance.box["fill"], rule, group_color, continues_before, continues_after)
+            draw_duration_bar(self, config, plan, appearance, x0, y, x1 - x0, height, event=event)
 
-            # --- shared icon-layout helper ---
-            # The loop values are bound as defaults so the helper can only
-            # ever see this iteration's duration.
-            def _draw_icon_and_text(
-                center_y: float,
-                font_size: float,
-                max_w: float,
-                *,
-                event=event,
-                x0=x0,
-                w=w,
-                show_icon=show_icon,
-                event_icon_to_draw=event_icon_to_draw,
-                event_icon_color=event_icon_color,
-                _event_name_style=_event_name_style,
-                _dur_name_font=_dur_name_font,
-                dur_text_color=dur_text_color,
-                dur_text_opacity=dur_text_opacity,
-            ) -> None:
-                """Draw icon (if show_icon) + task name, both vertically centred on *center_y*."""
-                try:
-                    baseline_y = text_center_baseline(center_y, get_font_path(_dur_name_font), font_size)
-                except Exception:
-                    baseline_y = center_y + font_size * 0.35
-                if show_icon:
-                    icon_size = font_size
-                    try:
-                        _fp = get_font_path(_event_name_style.font)
-                        text_w = string_width(event.task_name, _fp, font_size)
-                    except Exception:
-                        text_w = len(event.task_name) * font_size * 0.55
-                    gap = 2.0
-                    total_w = icon_size + gap + text_w
-                    available_w = max(8.0, max_w)
-                    icon_scale_x = min(1.0, available_w / total_w) if total_w > available_w else 1.0
-                    effective_icon_w = icon_size * icon_scale_x
-                    group_x0 = (
-                        x0
-                        + (
-                            w
-                            - (
-                                effective_icon_w
-                                + gap
-                                + min(
-                                    text_w * icon_scale_x,
-                                    available_w - effective_icon_w - gap,
-                                )
-                            )
-                        )
-                        / 2.0
-                    )
-                    draw_x = max(x0, group_x0)
-                    icon_baseline_y = self._icon_baseline(center_y, icon_size)
-                    icon_transform = None
-                    if icon_scale_x < 1.0:
-                        icon_transform = (
-                            f"translate({draw_x:.4f} {icon_baseline_y:.4f}) "
-                            f"scale({icon_scale_x:.6f} 1) "
-                            f"translate({-draw_x:.4f} {-icon_baseline_y:.4f})"
-                        )
-                    with self._event_scope(event):
-                        icon_drawn = self._draw_icon_svg(
-                            event_icon_to_draw,
-                            draw_x,
-                            icon_baseline_y,
-                            icon_size,
-                            anchor="start",
-                            color=event_icon_color,
-                            fallback_name=config.theme_v3.icons.missing.name,
-                            fallback_size=config.theme_v3.icons.missing.size,
-                            fallback_color=event_icon_color,
-                            transform=icon_transform,
-                            css_class="ec-event-icon",
-                            box_token="box:duration",
-                            box_ctx=self._event_ctx(event),
-                            details_role="duration",
-                        )
-                    text_x = draw_x + effective_icon_w + gap if icon_drawn else x0 + (w / 2.0)
-                    self._draw_text(
-                        text_x,
-                        baseline_y,
-                        event.task_name,
-                        _dur_name_font,
-                        font_size,
-                        fill=dur_text_color,
-                        fill_opacity=dur_text_opacity,
-                        anchor="start" if icon_drawn else "middle",
-                        max_width=max(8.0, x0 + w - text_x - 2),
-                        css_class="ec-event-name",
-                    )
-                else:
-                    self._draw_text(
-                        x0 + (w / 2.0),
-                        baseline_y,
-                        event.task_name,
-                        _dur_name_font,
-                        font_size,
-                        fill=dur_text_color,
-                        fill_opacity=dur_text_opacity,
-                        anchor="middle",
-                        max_width=max(8.0, max_w),
-                        css_class="ec-event-name",
-                    )
-
-            if weekly_style_with_notes:
-                # Name centred in the bar's upper half, notes in its lower half.
-                _draw_icon_and_text(y + (bar_h * 0.25), notes_font_size, w - 4)
-                _notes_size = float(tk_event_notes.get("size"))
-                _notes_center_y = y + (bar_h * 0.75)
-                try:
-                    _notes_baseline_y = text_center_baseline(
-                        _notes_center_y, get_font_path(_dur_notes_font_name), _notes_size
-                    )
-                except Exception:
-                    _notes_baseline_y = _notes_center_y + _notes_size * 0.35
-                self._draw_text(
-                    x0 + (w / 2.0),
-                    _notes_baseline_y,
-                    str(event.notes),
-                    _dur_notes_font_name,
-                    float(tk_event_notes.get("size")),
-                    fill=dur_notes_color,
-                    fill_opacity=dur_notes_opacity,
-                    anchor="middle",
-                    max_width=max(8.0, w - 4),
-                    css_class="ec-event-notes",
-                )
-            else:
-                _draw_icon_and_text(
-                    y + (bar_h / 2.0),
-                    float(tk_event_name.get("size")),
-                    w - 4,
-                )
-
-            # --- Start/end dates at the bar's ends — shared for both layout modes ---
-            if has_dates:
-                show_start = config.theme_v3.durations.dates.show_start
-                show_end = config.theme_v3.durations.dates.show_end
-                both = show_start and show_end
-                half_w = max(8.0, w / 2.0 - 4)
-
-                start_label = end_label = ""
-                if show_start:
-                    try:
-                        start_label = format_arrow_date(arrow.get(ev_start), date_fmt)
-                    except Exception:
-                        start_label = str(ev_start)
-                if show_end:
-                    try:
-                        end_label = format_arrow_date(arrow.get(ev_end), date_fmt)
-                    except Exception:
-                        end_label = str(ev_end)
-
-                # Compute a shared scale so both dates squish uniformly.
-                shared_scale = 1.0
-                if both and _dur_date_font_path:
-                    s_w = string_width(start_label, _dur_date_font_path, date_font_size) if start_label else 0.0
-                    e_w = string_width(end_label, _dur_date_font_path, date_font_size) if end_label else 0.0
-                    scale_s = min(1.0, half_w / s_w) if s_w > half_w else 1.0
-                    scale_e = min(1.0, half_w / e_w) if e_w > half_w else 1.0
-                    shared_scale = min(scale_s, scale_e)
-
-                if show_start:
-                    sx = x0 + 2.0
-                    xform = None
-                    if both and shared_scale < 1.0:
-                        xform = (
-                            f"translate({sx:.4f} {date_baseline_y:.4f}) "
-                            f"scale({shared_scale:.6f} 1) "
-                            f"translate({-sx:.4f} {-date_baseline_y:.4f})"
-                        )
-                    self._draw_text(
-                        sx,
-                        date_baseline_y,
-                        start_label,
-                        date_font,
-                        date_font_size,
-                        fill=date_color,
-                        fill_opacity=date_opacity,
-                        anchor="start",
-                        max_width=None if both else half_w,
-                        transform=xform,
-                        css_class="ec-duration-date",
-                    )
-                if show_end:
-                    ex = x0 + w - 2.0
-                    xform = None
-                    if both and shared_scale < 1.0:
-                        xform = (
-                            f"translate({ex:.4f} {date_baseline_y:.4f}) "
-                            f"scale({shared_scale:.6f} 1) "
-                            f"translate({-ex:.4f} {-date_baseline_y:.4f})"
-                        )
-                    self._draw_text(
-                        ex,
-                        date_baseline_y,
-                        end_label,
-                        date_font,
-                        date_font_size,
-                        fill=date_color,
-                        fill_opacity=date_opacity,
-                        anchor="end",
-                        max_width=None if both else half_w,
-                        transform=xform,
-                        css_class="ec-duration-date",
-                    )
+            notices = bar_exceptions(plan, content, requested)
+            repeated = repeated_number(plan, content, getattr(self, "_number_counts", {}))
+            record_bar_notices(self, event, [*notices, repeated] if repeated else notices)
 
     def _draw_lane_events(
         self,
@@ -1318,7 +1077,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
             if ev_day not in visible_set:
                 continue
             x = span.boundary(ev_day)
-            has_notes = bool(config.include_notes and event.notes and str(event.notes).strip())
+            has_notes = bool(shows_event_notes(config, "blockplan") and event.notes and str(event.notes).strip())
             has_date = show_date
             date_text = ""
             if has_date:

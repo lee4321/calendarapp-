@@ -57,6 +57,24 @@ KIND_UNASSIGNED_LANE = "unassigned_lane"
 #: A multi-day item a point-in-time view does not draw.
 KIND_MULTI_DAY_SKIPPED = "multi_day_skipped"
 
+#: A duration bar's notes cut short to fit.
+KIND_NOTES_TRUNCATED = "notes_truncated"
+#: Content a duration bar was too small to show.
+KIND_CONTENT_DROPPED = "content_dropped"
+#: A duration shown by its number because its bar had no room for the name.
+KIND_NUMBER_SUBSTITUTED = "number_substituted"
+#: A two-row duration bar drawn with one row for want of height.
+KIND_ROW_FALLBACK = "row_fallback"
+#: A duration bar shorter than the icon centred on it.
+KIND_ICON_OVERHANG = "icon_overhang"
+#: A duration bar too small to show anything.
+KIND_BAR_NO_FIT = "bar_no_fit"
+
+#: A duration whose rows ran out of height, so its bar is not drawn.
+KIND_BAR_NO_ROOM = "bar_no_room"
+#: A number identifying a bar that other durations also carry.
+KIND_NUMBER_REPEATED = "number_repeated"
+
 #: Human-readable summaries, keyed by kind.
 KIND_LABELS: dict[str, str] = {
     KIND_CLIPPED_END: "Bar continues past the end of the range",
@@ -75,6 +93,14 @@ KIND_LABELS: dict[str, str] = {
     KIND_LANE_CLIPPED: "Lane runs past the page",
     KIND_UNASSIGNED_LANE: "Matched no swimlane",
     KIND_MULTI_DAY_SKIPPED: "Multi-day item not shown on a point-in-time view",
+    KIND_NOTES_TRUNCATED: "Notes shortened to fit",
+    KIND_CONTENT_DROPPED: "Left off its bar for want of room",
+    KIND_NUMBER_SUBSTITUTED: "Shown by its number for want of room",
+    KIND_ROW_FALLBACK: "Drawn with one row for want of height",
+    KIND_ICON_OVERHANG: "Icon reaches past its bar",
+    KIND_BAR_NO_FIT: "Bar too small to show anything",
+    KIND_BAR_NO_ROOM: "No height left for its bar",
+    KIND_NUMBER_REPEATED: "Number shared with another duration",
 }
 
 
@@ -381,6 +407,7 @@ class DetailsRecord:
             # A numbered icon stands in for the event's own; the row keeps the data.
             raw["Icon"] = parsed.original_icon or None
         raw.pop("Original_Icon", None)
+        raw.pop("Number_Icon", None)
         note = EventNote(event=parsed, raw=raw, order=len(self.events), category=event_category(parsed))
         self.events.append(note)
         self._by_key[key] = note

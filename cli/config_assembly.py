@@ -322,7 +322,6 @@ def _apply_args_to_config(
 
     # Display options, then the event filters shared with excelblockplan and
     # exportdata.
-    config.include_notes = getattr(args, "includenotes", False)
     _apply_content_filters(args, config)
 
     # Mini / candybar / timeline / PIT / fiscal simple field overrides —

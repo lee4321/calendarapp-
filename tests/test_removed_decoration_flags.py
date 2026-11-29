@@ -90,7 +90,6 @@ _ALLOWED = frozenset(
         "--headerright",
         "--help",
         "--icons",
-        "--includenotes",
         "--margin",
         "--milestones",
         "--mini-columns",

@@ -48,3 +48,11 @@ def test_filter_keeps_complete_and_non_rollup_items():
     ]
     kept = filter_events(events, CalendarConfig())
     assert [ev["Task_Name"] for ev in kept] == ["Done", "Summary", "Plain"]
+
+
+@pytest.mark.parametrize("flag", ["--includenotes", "-notes"])
+@pytest.mark.parametrize("view", ["weekly", "timeline", "pit", "blockplan", "gantt", "compactplan"])
+def test_includenotes_is_gone_since_bar_rows_decides(view, flag, capsys):
+    with pytest.raises(SystemExit):
+        _create_argument_parser("out.svg").parse_args([view, "20260101", "20260131", flag])
+    assert flag in capsys.readouterr().err

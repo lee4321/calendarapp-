@@ -35,6 +35,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: A bar text colour meaning black or white, whichever reads better on the bar.
+AUTO_COLOR = "auto"
+
+#: Text roles a duration bar draws, the only ones that may be ``auto``.
+BAR_TEXT_ROLES = ("event_name", "event_notes", "duration_date", "duration_wbs")
+
 #: The only theme version this program reads.
 THEME_VERSION = "3.0"
 
@@ -44,6 +50,8 @@ Orientation = Literal["horizontal", "vertical"]
 Side = Literal["primary", "secondary", "both"]
 Route = Literal["straight", "curve"]
 Marker = str  # "none", or the name of a marker (arrow-head, circle, diamond, ...)
+#: Rows of text a duration bar holds: 2 adds the event's notes under its name.
+BarRows = Literal[1, 2]
 
 
 def font_field(default: str | None = None) -> Any:
@@ -99,6 +107,9 @@ class TextRole:
 
     font: str | None = font_field()
     size: float = 8.0
+    #: A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    #: ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white,
+    #: whichever reads better; anywhere else, the role's built-in colour.
     color: str = "#333333"
     opacity: float = 1.0
     align: Align = "start"
@@ -181,6 +192,8 @@ class TextRoles:
     event_notes: TextRole = field(default_factory=_text(9, "#666666"))
     event_date: TextRole = field(default_factory=_text(8, "#666666"))
     duration_date: TextRole = field(default_factory=_text(8, "#666666"))
+    #: The WBS value on a duration bar.
+    duration_wbs: TextRole = field(default_factory=_text(8, "#666666"))
     holiday_title: TextRole = field(default_factory=_text(8, "#333333"))
     today_label: TextRole = field(default_factory=_text(8, "#FF4444"))
 
@@ -606,8 +619,39 @@ class DurationDates:
 
 
 @dataclass
+class DurationZoneWidths:
+    """Preferred starting widths of a duration bar's side zones, as shares of its length.
+
+    The name and notes take the rest, including what a side zone would leave
+    empty more than 6pt beyond its contents.  A zone with nothing in it takes no
+    width, and zones borrow unused width from one another before any text is
+    squeezed.  A stacked column (arrow over date on a two-row bar) takes the
+    larger share of its two zones.
+    """
+
+    arrow_before: float = 0.05
+    start_date: float = 0.05
+    icon: float = 0.05
+    wbs: float = 0.05
+    arrow_after: float = 0.05
+    end_date: float = 0.05
+
+    def __post_init__(self) -> None:
+        values = (self.arrow_before, self.start_date, self.icon, self.wbs, self.arrow_after, self.end_date)
+        if any(value < 0 for value in values):
+            raise ValueError("zone widths must be >= 0")
+        if sum(values) >= 1.0:
+            raise ValueError("zone widths must add up to less than 1, leaving room for the name")
+
+
+@dataclass
 class Durations:
     """Durations, in every view."""
+
+    #: Rows on a duration bar; a view may override it with its own ``bar_rows``.
+    #: A bar too short for two rows falls back to one.  It also says whether a view
+    #: shows notes with its single-day events: with 2 rows it does, with 1 it does not.
+    bar_rows: BarRows = 1
 
     #: Icon set (a key of the program's icon sets) used when numbering durations.
     number_duration_icons: str = "darksquare"
@@ -620,11 +664,12 @@ class Durations:
     stroke_dasharray: str | None = None
     #: Draw the duration's icon at all (timeline, blockplan).
     show_icons: bool = True
-    #: Ink of a duration bar's name; unset picks black or white for contrast with the bar.
+    #: Ink of a duration bar's name, over ``text.event_name.color``; unset uses that text style.
     name_color: str | None = None
     #: Leading WBS segments that share one colour; 0 = colour by the event's own colour / priority.
     wbs_group_depth: int = 2
     dates: DurationDates = field(default_factory=DurationDates)
+    zone_widths: DurationZoneWidths = field(default_factory=DurationZoneWidths)
 
     def __post_init__(self) -> None:
         if self.wbs_group_depth < 0:
@@ -837,7 +882,15 @@ class WeeklyDayBox:
 
 @dataclass
 class Weekly:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
+    #: Corner rounding of weekly duration bars; unset follows ``boxes.duration.corner_radius``.
+    bar_corner_radius: float | None = None
     day_box: WeeklyDayBox = field(default_factory=WeeklyDayBox)
+
+    def __post_init__(self) -> None:
+        if self.bar_corner_radius is not None and self.bar_corner_radius < 0:
+            raise ValueError("bar_corner_radius must be >= 0")
 
 
 @dataclass
@@ -922,14 +975,9 @@ class TimelineEvents:
 
 
 @dataclass
-class TimelineDurations:
-    box_width: float | None = None
-    box_height: float | None = None
-    icon_column_ratio: float | None = None
-
-
-@dataclass
 class Timeline:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_side: Side = "primary"
     duration_side: Literal["primary", "secondary", "opposite"] = "opposite"
     duration_offset_y: float = 20.0
@@ -940,7 +988,6 @@ class Timeline:
     duration_lane_gap_y: float = 8.0
     labella: Labella = field(default_factory=Labella)
     events: TimelineEvents = field(default_factory=TimelineEvents)
-    durations: TimelineDurations = field(default_factory=TimelineDurations)
 
 
 @dataclass
@@ -953,6 +1000,8 @@ class PitLabel:
 
 @dataclass
 class Pit:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_side: Side = "both"
     leader_label_anchor: Literal["start", "center", "end"] = "center"
     #: Distance of the date text from its label, and where it sits.
@@ -964,9 +1013,9 @@ class Pit:
 
 @dataclass
 class CompactPlan:
-    duration_line_width: float = 5.0
-    #: Share of a bar's width each date column takes.
-    duration_date_column_ratio: float = 0.04
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
+    #: Least distance from one row of duration bars to the next; taller bars take what they need.
     lane_spacing: float = 6.0
     milestone_flag_width: float = 7.0
     milestone_flag_height: float = 9.0
@@ -980,6 +1029,8 @@ class CompactPlan:
 
 @dataclass
 class Blockplan:
+    #: Overrides ``durations.bar_rows`` in this view; unset follows it.
+    bar_rows: BarRows | None = None
     label_column_ratio: float = 0.16
     band_label_column_ratio: float | None = None
     show_unmatched_lane: bool = True
@@ -991,7 +1042,7 @@ class Blockplan:
     lane_label_align_v: Literal["top", "middle", "bottom"] = "middle"
     lane_label_rotation: float = 0.0
     lane_split_ratio: float = 0.5
-    duration_bar_height: float = 8.0
+    #: Least space between duration bars in adjacent rows; unset leaves 5% of a row.
     duration_row_gap: float | None = None
 
 

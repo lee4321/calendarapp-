@@ -228,7 +228,7 @@ all subcommands and their option groups.
 - Layout Options (`--weekends`, `--header`, `--footer`, `--margin`)
 - Header/Footer text (`--headerleft`, `--headercenter`, `--headerright`, …)
 - Watermark Options (`--watermark`, `--imagemark`; text rotation and images are theme-only: `watermark.rotation_angle`, `watermark.image`)
-- Content Filtering (`--empty`, `--noevents`, `--nodurations`/`--durations`, `--milestones`, `--WBS`, `--status`, `--country`; gated per view: `--includenotes`) — defined once in `_add_content_filter_args()` and shared with text-mini, excelblockplan and exportdata
+- Content Filtering (`--empty`, `--noevents`, `--nodurations`/`--durations`, `--milestones`, `--WBS`, `--status`, `--country`) — defined once in `_add_content_filter_args()` and shared with text-mini, excelblockplan and exportdata
 - Mini Calendar Options (`--mini-columns`, `--mini-rows`, …; decoration such as `mini_calendar.show_adjacent` is theme-only)
 - Timeline decoration (`timeline.today_line_length`, `today_line_direction`, `label_fill_opacity`) is theme-only; no CLI flags
 - Fiscal Options (`--fiscal`, `--fiscal-year-offset`; `fiscal.use_period_colors` is theme-only)

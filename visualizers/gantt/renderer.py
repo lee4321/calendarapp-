@@ -70,7 +70,7 @@ from visualizers.gantt.bars import (
     BarGeometry,
     bar_geometry,
     float_spans,
-    progress_width,
+    page_progress_width,
 )
 from visualizers.gantt.columns import (
     LINK_REF_FIELD,
@@ -203,6 +203,7 @@ class GanttRenderer(BaseSVGRenderer):
 
         self._log_hidden_holidays(config, start, end, days, db)
         self._note_visible_days(day.strftime("%Y%m%d") for day in days)
+        self._chart_days = days
 
         pages = self._plan_pages(config, coordinates, rows, days)
         self._build_link_graph(config, rows, pages)
@@ -694,6 +695,25 @@ class GanttRenderer(BaseSVGRenderer):
         _bx, body_y, _bw, body_h = coordinates["GanttChartBody"]
         draw_today(self, config.theme_v3, Frame(axis), body_y, body_y + body_h)
 
+    def _chart_axis(self, axis: Span) -> Span:
+        """Every page's days at *axis*'s day width, so lengths compare across the two."""
+        left = axis.left_of(0)
+        return Span(self._chart_days, left, left + axis.day_width * len(self._chart_days))
+
+    def _mark_column(self, axis: Span, day: date) -> int | None:
+        """The column of this page that a mark dated *day* takes, if it is on this page.
+
+        A hidden day moves to the next visible one, which is found among
+        every page's days: it may open the page after the one *day* follows.
+        """
+        chart = self._chart_axis(axis)
+        if day < chart.first or day > chart.last:
+            return None
+        index = chart.index_at_or_after(day)
+        if index is None or not axis.is_visible(chart.days[index]):
+            return None
+        return axis.index_at_or_after(chart.days[index])
+
     def _draw_marks(
         self,
         config: CalendarConfig,
@@ -785,15 +805,33 @@ class GanttRenderer(BaseSVGRenderer):
         row_h: float,
         style: StyleResult,
     ) -> RowAnchor | None:
-        """Duration bar (or single-day rectangle) plus float, progress and icons."""
-        geometry = bar_geometry(axis, start, end)
+        """Duration bar (or single-day rectangle) plus float, progress and icons.
+
+        The arrows mark where the bar leaves this page; the details document
+        hears only what is true of the whole chart, and hears it once.
+        """
+        chart = self._chart_axis(axis)
+        whole = bar_geometry(chart, start, end)
+        on_first_page = axis.first == chart.first
+        if not whole.visible:
+            # Every horizontal page repeats the row; report it from one.
+            if on_first_page:
+                self._note(
+                    KIND_UNDRAWN,
+                    event.task_name,
+                    event.start,
+                    "every day of the span is hidden",
+                )
+            return None
+
+        shown_start, shown_end = start, end
+        if start == end and whole.snapped:
+            # Placed by the day it moved to, which may open the next page.
+            index = chart.index_at_or_after(start)
+            if index is not None:
+                shown_start = shown_end = chart.days[index]
+        geometry = bar_geometry(axis, shown_start, shown_end)
         if not geometry.visible:
-            self._note(
-                KIND_UNDRAWN,
-                event.task_name,
-                event.start,
-                "every day of the span is hidden",
-            )
             return None
 
         fill = self._bar_fill(config, event, style)
@@ -826,21 +864,24 @@ class GanttRenderer(BaseSVGRenderer):
         )
 
         self._note_mark("bar", fill)
-        self._draw_progress(config, event, geometry, bar_y, bar_h, style)
+        first_shown = chart.index_at_or_after(max(shown_start, chart.first)) or 0
+        first_here = chart.index_at_or_after(max(shown_start, axis.first)) or 0
+        done = page_progress_width(whole, geometry, (first_here - first_shown) * axis.day_width, event.percent_complete)
+        self._draw_progress(config, geometry.x, done, bar_y, bar_h, style)
         self._draw_continuations(config, geometry, bar_y, bar_h)
-        if note is not None and (geometry.clipped_start or geometry.clipped_end):
-            note.continues_before = note.continues_before or geometry.clipped_start
-            note.continues_after = note.continues_after or geometry.clipped_end
+        if note is not None and (whole.clipped_start or whole.clipped_end):
+            note.continues_before = whole.clipped_start
+            note.continues_after = whole.clipped_end
             note.mark_drawn(DRAWN_PARTIAL)
 
-        if geometry.clipped_start:
+        if whole.clipped_start and on_first_page:
             self._note(
                 KIND_CLIPPED_START,
                 event.task_name,
                 event.start,
                 f"starts {event.start}, before the range",
             )
-        if geometry.clipped_end:
+        if whole.clipped_end and axis.last == chart.last:
             self._note(
                 KIND_CLIPPED_END,
                 event.task_name,
@@ -848,7 +889,7 @@ class GanttRenderer(BaseSVGRenderer):
                 f"ends {event.end}, after the range",
             )
 
-        if start == end and geometry.snapped:
+        if start == end and whole.snapped:
             # A single-day event whose own day is not on the axis was
             # moved forward; mark it and report it (answer 22).
             self._draw_icon_svg(
@@ -904,22 +945,21 @@ class GanttRenderer(BaseSVGRenderer):
     def _draw_progress(
         self,
         config: CalendarConfig,
-        event,
-        geometry: BarGeometry,
+        x: float,
+        width: float,
         bar_y: float,
         bar_h: float,
         style: StyleResult,
     ) -> None:
-        """Percent-complete line along the bar, measured in working days."""
-        width = progress_width(geometry, event.percent_complete)
+        """Percent-complete line along the bar from *x*, measured in working days."""
         if width <= 0:
             return
 
         line_y = bar_y + bar_h / 2
         self._draw_line(
-            geometry.x,
+            x,
             line_y,
-            geometry.x + width,
+            x + width,
             line_y,
             stroke=config.theme_v3.lines.progress.color,
             stroke_width=float(config.theme_v3.lines.progress.width),
@@ -1009,8 +1049,8 @@ class GanttRenderer(BaseSVGRenderer):
         style: StyleResult,
     ) -> RowAnchor | None:
         """Milestone glyph, anchored on the end date (answer 23)."""
-        index = axis.index_at_or_after(anchor_day)
-        if index is None or anchor_day < axis.first or anchor_day > axis.last:
+        index = self._mark_column(axis, anchor_day)
+        if index is None:
             return None
 
         size = max(min(float(config.theme_v3.gantt.bar_height) * 1.3, row_h - 1.0), 1.0)
@@ -1043,10 +1083,7 @@ class GanttRenderer(BaseSVGRenderer):
         deadline = _to_date(event.deadline)
         if deadline is None or not axis.days:
             return
-        if deadline < axis.first or deadline > axis.last:
-            return
-
-        index = axis.index_at_or_after(deadline)
+        index = self._mark_column(axis, deadline)
         if index is None:
             return
 

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 from typing import ClassVar
 
-from band_helpers import set_bands, set_fields
+import pytest
+from band_helpers import set_bands, set_fields, update_theme
 from fakes import FakeCalendarDB
 
 from config.config import ICON_SETS, create_calendar_config, setfontsizes
+from renderers.duration_bar import bar_appearance
+from shared.duration_bar import bar_height
 from shared.number_icons import number_duration_icons
 from shared.span import Span
 from visualizers.compactplan.layout import CompactPlanLayout
@@ -379,7 +383,7 @@ def test_renderer_draws_axis_line(tmp_path):
     assert runs and abs((runs[0][1] - runs[0][0]) - area_w) < 1.0
 
 
-def test_renderer_draws_duration_lines(tmp_path):
+def test_renderer_draws_a_bar_for_each_duration(tmp_path):
     output = tmp_path / "compact.svg"
     config = _base_config(output)
     coords = CompactPlanLayout().calculate(config)
@@ -388,10 +392,10 @@ def test_renderer_draws_duration_lines(tmp_path):
     renderer = _CaptureCompactPlanRenderer()
     renderer.render(config, coords, events, _DummyDB())
 
-    # At least one line must not be the full axis width (i.e. a duration line)
-    _area_x, _, area_w, _ = coords["CompactPlanArea"]
-    non_axis = [c for c in renderer.line_calls if abs(c[1] - c[3]) < 0.01 and abs(c[2] - c[0] - area_w) > 5.0]
-    assert non_axis, "Expected duration line(s)"
+    (bar,) = [r for r in renderer.rect_calls if r.get("css_class") == "ec-duration-bar"]
+    (placed,) = renderer._placed_durations
+    assert (bar["x"], bar["w"]) == (placed.x1, placed.x2 - placed.x1)
+    assert (bar["y"], bar["h"]) == (placed.top, placed.height)
 
 
 def test_renderer_milestone_at_correct_x(tmp_path):
@@ -663,7 +667,7 @@ def test_a_bar_records_the_palette_color_of_its_group(tmp_path):
     note = _notes(renderer)["Build"]
     assert (note.assigned_color, note.color_source) == ("#0a0b0c", "group palette")
     # ...the same color the bar was drawn in on the chart.
-    assert any(kw.get("stroke") == "#0a0b0c" for kw in renderer.line_kwargs)
+    assert _bar_fills(renderer) == {"#0a0b0c"}
 
 
 def test_a_style_rule_is_recorded_as_the_bars_source(tmp_path):
@@ -703,11 +707,8 @@ def test_symbols_explain_continuation_only_when_a_bar_continues(tmp_path):
     assert "activity continues" in [symbol.meaning for symbol in renderer.details_record.symbols]
 
 
-def test_chart_page_keeps_the_bottom_rows_icons(tmp_path):
-    """The chart's viewBox ends at its own ink -- which, for the lowest
-    bar, includes its start icon."""
-    import re
-
+def test_chart_page_keeps_the_bottom_rows_bars(tmp_path):
+    """The chart's viewBox ends at its own ink, the lowest bar included."""
     renderer, _, output = _render(
         tmp_path,
         [_dur(f"T{n}", "20260309", "20260320", group="A") for n in range(4)],
@@ -717,23 +718,8 @@ def test_chart_page_keeps_the_bottom_rows_icons(tmp_path):
     match = re.search(r'viewBox="([^"]+)"', output.read_text())
     assert match is not None
     _, top, _, height = (float(v) for v in match.group(1).split())
-    lowest = max(p.row_y for p in renderer._placed_durations)
-    icon_h = min(
-        renderer._duration_icon_height(renderer._config), renderer._config.theme_v3.compact_plan.duration_line_width
-    )
-    assert top + height >= lowest + icon_h / 2.0
-
-
-def test_a_start_icon_is_no_taller_than_its_bar(tmp_path):
-    renderer, _, _ = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260309", "20260320")],
-        compactplan_duration_line_width=5.0,
-        duration_icon_size=8.0,
-    )
-
-    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
-    assert icon["size"] == 5.0
+    assert top + height >= max(p.bottom for p in renderer._placed_durations) - 1e-6
+    assert top <= min(p.top for p in renderer._placed_durations)
 
 
 # ---------------------------------------------------------------------------
@@ -923,8 +909,12 @@ def _fill_rule(select, color, name=None):
     return rule
 
 
-def _bar_strokes(renderer):
-    return {kw["stroke"] for kw in renderer.line_kwargs if kw.get("css_class") == "ec-duration-bar"}
+def _bar_rects(renderer):
+    return [r for r in renderer.rect_calls if r.get("css_class") == "ec-duration-bar"]
+
+
+def _bar_fills(renderer):
+    return {r["fill"] for r in _bar_rects(renderer)}
 
 
 def _render_colored(tmp_path, events, rules):
@@ -939,7 +929,7 @@ def test_without_fill_rules_bars_take_their_group_palette_color(tmp_path):
         compactplan_palette=["#0a0b0c"],
     )
 
-    assert _bar_strokes(renderer) == {"#0a0b0c"}
+    assert _bar_fills(renderer) == {"#0a0b0c"}
 
 
 def test_a_matching_fill_rule_colors_the_bar(tmp_path):
@@ -953,7 +943,7 @@ def test_a_matching_fill_rule_colors_the_bar(tmp_path):
     )
 
     palette_color = renderer._config.theme_v3.palettes.event[0]
-    assert _bar_strokes(renderer) == {"#aa0000", palette_color}
+    assert _bar_fills(renderer) == {"#aa0000", palette_color}
 
 
 def test_the_last_matching_rule_wins(tmp_path):
@@ -966,7 +956,7 @@ def test_the_last_matching_rule_wins(tmp_path):
         ],
     )
 
-    assert _bar_strokes(renderer) == {"#aa0000"}
+    assert _bar_fills(renderer) == {"#aa0000"}
 
 
 def test_a_fill_rule_beats_the_events_own_color(tmp_path):
@@ -976,7 +966,7 @@ def test_a_fill_rule_beats_the_events_own_color(tmp_path):
         [_fill_rule({"resource_group": "Dev"}, "#aa0000")],
     )
 
-    assert _bar_strokes(renderer) == {"#aa0000"}
+    assert _bar_fills(renderer) == {"#aa0000"}
 
 
 def test_an_unmatched_bar_keeps_its_own_color(tmp_path):
@@ -986,7 +976,7 @@ def test_an_unmatched_bar_keeps_its_own_color(tmp_path):
         [_fill_rule({"resource_group": "Ops"}, "#aa0000")],
     )
 
-    assert _bar_strokes(renderer) == {"#123456"}
+    assert _bar_fills(renderer) == {"#123456"}
 
 
 def test_a_rule_with_no_select_colors_every_bar(tmp_path):
@@ -999,11 +989,13 @@ def test_a_rule_with_no_select_colors_every_bar(tmp_path):
         [_fill_rule(None, "#777777", name="everything")],
     )
 
-    assert _bar_strokes(renderer) == {"#777777"}
+    assert _bar_fills(renderer) == {"#777777"}
 
 
 # ---------------------------------------------------------------------------
-# Bar columns: start date | icon + name | end date
+# The standard duration bar on a compact plan.  How a bar fits its contents is
+# tests/test_duration_bar.py's business; these cover rows, stacking and what
+# the chart tells the bar.
 # ---------------------------------------------------------------------------
 
 
@@ -1033,50 +1025,18 @@ def _render_bars(tmp_path, events, **overrides):
     return renderer, config, placed
 
 
+def _arrows(renderer):
+    return [c for c in renderer.icon_calls if str(c.get("details_role") or "").startswith("continuation_")]
+
+
 def _texts(renderer, css_class):
     return [c for c in renderer.text_calls if c.get("css_class") == css_class]
-
-
-def test_a_bars_date_columns_are_each_four_percent_of_it_by_default(tmp_path):
-    renderer, config, (bar,) = _render_bars(
-        tmp_path, [_dur("Build", "20260309", "20260320")], compactplan_duration_show_start_date=True
-    )
-
-    x1, mid_x1, mid_x2, x2 = renderer._bar_columns(bar, config)
-    assert (x1, x2) == (bar.x1, bar.x2)
-    assert abs((mid_x1 - x1) - 0.04 * (x2 - x1)) < 1e-9
-    assert abs((x2 - mid_x2) - (mid_x1 - x1)) < 1e-9
-
-
-def test_with_start_dates_off_the_icon_is_left_aligned_on_the_bar(tmp_path):
-    renderer, config, (bar,) = _render_bars(tmp_path, [_dur("Build", "20260309", "20260320")])
-
-    x1, mid_x1, _, _ = renderer._bar_columns(bar, config)
-    assert mid_x1 == x1
 
 
 def test_bar_dates_are_off_unless_the_theme_turns_them_on(tmp_path):
     renderer, _, _ = _render_bars(tmp_path, [_dur("Build", "20260309", "20260320")])
 
     assert not _texts(renderer, "ec-duration-date")
-
-
-def test_bar_dates_are_centred_in_their_columns(tmp_path):
-    renderer, config, (bar,) = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260309", "20260320")],
-        compactplan_duration_show_start_date=True,
-        compactplan_duration_show_end_date=True,
-        compactplan_duration_line_width=10.0,
-        compactplan_duration_date_column_ratio=0.2,
-    )
-
-    x1, mid_x1, mid_x2, x2 = renderer._bar_columns(bar, config)
-    dates = {c["text"]: c for c in _texts(renderer, "ec-duration-date")}
-    assert set(dates) == {"3/9", "3/20"}
-    assert dates["3/9"]["anchor"] == "middle"
-    assert abs(dates["3/9"]["x"] - (x1 + mid_x1) / 2.0) < 1e-6
-    assert abs(dates["3/20"]["x"] - (mid_x2 + x2) / 2.0) < 1e-6
 
 
 def test_a_date_too_wide_for_its_column_is_left_out(tmp_path):
@@ -1090,140 +1050,151 @@ def test_a_date_too_wide_for_its_column_is_left_out(tmp_path):
     assert not _texts(renderer, "ec-duration-date")
 
 
-def test_the_icon_and_name_start_the_middle_column(tmp_path):
-    renderer, config, (bar,) = _render_bars(
-        tmp_path, [_dur("Build", "20260309", "20260320")], compactplan_duration_line_width=10.0
-    )
-
-    _, mid_x1, _, _ = renderer._bar_columns(bar, config)
-    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
-    assert abs(icon["x"] - mid_x1) < 1e-6
-    (name,) = _texts(renderer, "ec-event-name")
-    assert name["text"] == "Build"
-    assert abs(name["x"] - (mid_x1 + icon["size"] + 1.5)) < 1e-6
-
-
-def test_a_long_name_is_cut_to_fit_the_middle_column(tmp_path):
-    from config.config import get_font_path
-    from renderers.text_utils import string_width
-
-    long_name = "An extraordinarily long activity name that cannot possibly fit"
-    renderer, config, (bar,) = _render_bars(
-        tmp_path, [_dur(long_name, "20260309", "20260310")], compactplan_duration_line_width=10.0
-    )
-
-    _, _, mid_x2, _ = renderer._bar_columns(bar, config)
-    (name,) = _texts(renderer, "ec-event-name")
-    assert name["text"].endswith("…")
-    assert long_name.startswith(name["text"][:-1].rstrip())
-    width = string_width(name["text"], get_font_path(name["font_name"]), name["font_size"])
-    assert name["x"] + width <= mid_x2 + 1e-6
-
-
-def test_bar_content_is_no_taller_than_the_bar_and_centred_on_it(tmp_path):
-    from config.config import get_font_path
-    from renderers.text_utils import text_center_baseline
-
-    renderer, _, (bar,) = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260309", "20260320")],
-        compactplan_name_text_font_size=8.0,
-        compactplan_duration_line_width=6.0,
-        compactplan_duration_show_start_date=True,
-        compactplan_duration_date_column_ratio=0.2,
-    )
-
-    texts = _texts(renderer, "ec-event-name") + _texts(renderer, "ec-duration-date")
-    assert len(texts) == 2
-    for call in texts:
-        assert call["font_size"] <= 6.0
-        path = get_font_path(call["font_name"])
-        assert abs(call["y"] - text_center_baseline(bar.row_y, path, call["font_size"])) < 1e-6
-    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
-    assert abs(icon["y"] - renderer._icon_baseline(bar.row_y, icon["size"])) < 1e-6
-
-
-def test_a_continuing_bars_end_date_fits_beside_its_arrow(tmp_path):
-    renderer, config, (bar,) = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260413", "20260515")],
-        compactplan_duration_show_end_date=True,
-        compactplan_duration_line_width=10.0,
-        compactplan_duration_date_column_ratio=0.3,
-        show_continuation_icon=True,
-    )
-
-    assert bar.continues
-    _, _, mid_x2, x2 = renderer._bar_columns(bar, config)
-    arrow_w = min(renderer._continuation_icon_style(config)[1], config.theme_v3.compact_plan.duration_line_width)
-    (end,) = _texts(renderer, "ec-duration-date")
-    assert end["text"] == "5/15"
-    assert abs(end["x"] - (mid_x2 + x2 - arrow_w) / 2.0) < 1e-6
-
-
-def test_bar_text_reads_against_its_bar(tmp_path):
-    renderer, _, _ = _render_bars(
-        tmp_path, [_dur("Build", "20260309", "20260320", color="navy")], compactplan_duration_line_width=10.0
-    )
-
-    (name,) = _texts(renderer, "ec-event-name")
-    assert name["fill"] == "white"
-
-
-def test_a_continuation_arrow_is_no_taller_than_its_bar(tmp_path):
-    renderer, _, (bar,) = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260413", "20260515")],
-        compactplan_duration_line_width=5.0,
-        continuation_icon_height=10.0,
-        show_continuation_icon=True,
-    )
-
-    assert bar.continues
-    (arrow,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-continuation-icon"]
-    assert arrow["size"] <= 5.0
-
-
-def test_a_bar_that_starts_early_gets_a_before_arrow_at_its_left_edge(tmp_path):
-    renderer, _, (bar,) = _render_bars(
-        tmp_path,
-        [_dur("Build", "20260201", "20260320")],
-        compactplan_duration_line_width=5.0,
-        continuation_icon_height=10.0,
-        show_continuation_icon=True,
-    )
+def test_a_bar_that_starts_early_gets_a_before_arrow_at_its_left_end(tmp_path):
+    renderer, _, (bar,) = _render_bars(tmp_path, [_dur("Build", "20260201", "20260320")], show_continuation_icon=True)
 
     assert bar.starts_early
     assert not bar.continues
-    (arrow,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-continuation-icon"]
-    assert arrow["icon_name"] == "arrow-left"
-    assert arrow["anchor"] == "start"
-    assert abs(arrow["x"] - bar.x1) < 1e-6
-    assert arrow["size"] <= 5.0
+    (arrow,) = _arrows(renderer)
+    assert (arrow["details_role"], arrow["icon_name"]) == ("continuation_before", "arrow-left")
+    assert bar.x1 < arrow["x"] < (bar.x1 + bar.x2) / 2.0
 
 
-def test_a_bar_that_starts_on_the_timeline_gets_no_before_arrow(tmp_path):
+def test_a_continuing_bar_gets_an_after_arrow_at_its_right_end(tmp_path):
+    renderer, _, (bar,) = _render_bars(tmp_path, [_dur("Build", "20260413", "20260515")], show_continuation_icon=True)
+
+    assert bar.continues
+    (arrow,) = _arrows(renderer)
+    assert arrow["details_role"] == "continuation_after"
+    assert (bar.x1 + bar.x2) / 2.0 < arrow["x"] < bar.x2
+
+
+def test_a_bar_inside_the_range_gets_no_arrow(tmp_path):
     renderer, _, (bar,) = _render_bars(tmp_path, [_dur("Build", "20260309", "20260320")], show_continuation_icon=True)
 
     assert not bar.starts_early
-    assert not [c for c in renderer.icon_calls if c.get("css_class") == "ec-continuation-icon"]
+    assert not _arrows(renderer)
 
 
-def test_an_early_bars_start_date_fits_beside_its_arrow(tmp_path):
-    renderer, config, (bar,) = _render_bars(
+@pytest.mark.parametrize("rows", [1, 2])
+def test_bar_height_comes_from_its_text_and_the_theme_rows(tmp_path, rows):
+    event = _dur("Build", "20260309", "20260417") | {"Notes": "Execution window"}
+    config = _base_config(tmp_path / "compact.svg")
+    update_theme(config, compact_plan={"bar_rows": rows})
+    renderer = _BarTextRenderer()
+    renderer.render(config, CompactPlanLayout().calculate(config), [event], _IconDB())
+
+    (bar,) = renderer._placed_durations
+    assert bar.height == pytest.approx(bar_height(rows, bar_appearance(config, None, "white").style))
+    assert ("Execution window" in [c["text"] for c in renderer.text_calls]) == (rows == 2)
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize("lane_spacing", [6.0, 40.0])
+def test_rows_stack_both_ways_from_the_axis_without_touching(tmp_path, rows, lane_spacing):
+    config = _base_config(tmp_path / "compact.svg")
+    set_fields(config, compactplan_lane_spacing=lane_spacing)
+    update_theme(config, compact_plan={"bar_rows": rows}, timescale={"axis": {"padding": 4.0}})
+    renderer = _CaptureCompactPlanRenderer()
+    events = [_dur(f"T{n}", "20260309", "20260320", group="A") for n in range(6)]
+    coords = CompactPlanLayout().calculate(config)
+    renderer.render(config, coords, events, _DummyDB())
+
+    _x, area_y, _w, area_h = coords["CompactPlanArea"]
+    axis_y = area_y + area_h / 2.0
+    above = sorted((p for p in renderer._placed_durations if p.row_y < axis_y), key=lambda p: -p.row_y)
+    below = sorted((p for p in renderer._placed_durations if p.row_y > axis_y), key=lambda p: p.row_y)
+    assert len(above) == len(below) == 3
+    assert axis_y - above[0].bottom == pytest.approx(4.0)
+    assert below[0].top - axis_y == pytest.approx(4.0)
+    pitch = max(lane_spacing, above[0].height + 1.5)
+    for near, far in pairwise(above):
+        assert near.row_y - far.row_y == pytest.approx(pitch)
+    for near, far in pairwise(below):
+        assert far.row_y - near.row_y == pytest.approx(pitch)
+
+
+def test_milestone_stems_clear_the_topmost_bar(tmp_path):
+    renderer, _, _ = _render(
         tmp_path,
-        [_dur("Build", "20260201", "20260320")],
-        compactplan_duration_show_start_date=True,
-        compactplan_duration_line_width=10.0,
-        compactplan_duration_date_column_ratio=0.3,
-        show_continuation_icon=True,
+        [_dur(f"T{n}", "20260309", "20260320", group="A") for n in range(6)] + [_milestone("Gate", "20260312")],
     )
 
-    x1, mid_x1, _, _ = renderer._bar_columns(bar, config)
-    arrow_w = min(renderer._continuation_icon_style(config, before=True)[1], 10.0)
-    (start,) = _texts(renderer, "ec-duration-date")
-    assert start["text"] == "2/1"
-    assert abs(start["x"] - (x1 + arrow_w + mid_x1) / 2.0) < 1e-6
+    stem_top = min(
+        y2
+        for (x1, _y1, x2, y2), kw in zip(renderer.line_calls, renderer.line_kwargs, strict=True)
+        if kw.get("css_class") == "ec-milestone-marker" and x1 == x2
+    )
+    assert stem_top < min(p.top for p in renderer._placed_durations)
+
+
+def test_back_to_back_bars_share_a_row():
+    """Their shared edge is the same point, give or take floating point."""
+    assert not CompactPlanRenderer._overlaps(40.73412887828162, 80.0, [(0.0, 40.73412887828163)])
+    assert CompactPlanRenderer._overlaps(40.0, 80.0, [(0.0, 40.73412887828163)])
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_milestone_stems_lie_under_the_bars_and_their_labels_clear_the_top_row(tmp_path, rows):
+    from config.config import get_font_path
+    from renderers.glyph_cache import get_pil_font
+
+    config = _base_config(tmp_path / "compact.svg")
+    update_theme(config, compact_plan={"bar_rows": rows})
+    renderer = _BarTextRenderer()
+    events = [_dur(f"T{n}", "20260309", "20260424", group="A") for n in range(4)] + [_milestone("Gyp", "20260312")]
+    order: list[str] = []
+    for name in ("_draw_line", "_draw_rect"):
+        inner = getattr(renderer, name)
+
+        def recording(*args, _inner=inner, **kwargs):
+            order.append(str(kwargs.get("css_class")))
+            _inner(*args, **kwargs)
+
+        setattr(renderer, name, recording)
+    renderer.render(config, CompactPlanLayout().calculate(config), events, _IconDB())
+
+    stems = [i for i, css in enumerate(order) if css == "ec-milestone-marker"]
+    bars = [i for i, css in enumerate(order) if css == "ec-duration-bar"]
+    assert stems
+    assert max(stems) < min(bars)
+
+    top = min(p.top for p in renderer._placed_durations)
+    (label,) = [c for c in renderer.text_calls if c["text"] == "Gyp"]
+    size = round(label["font_size"])
+    descent = get_pil_font(get_font_path(label["font_name"]), size).getbbox("Gyp", anchor="ls")[3]
+    assert label["y"] + descent < top
+
+
+def test_a_bar_shorter_than_its_icon_keeps_that_room_clear(tmp_path):
+    config = _base_config(tmp_path / "compact.svg")
+    config.adjustedend = "20301231"  # five years: a few days are narrower than an icon
+    renderer = _CaptureCompactPlanRenderer()
+    events = [_dur("A", "20260309", "20260310"), _dur("B", "20260311", "20260312")]
+    renderer.render(config, CompactPlanLayout().calculate(config), events, _DummyDB())
+
+    a, b = renderer._placed_durations
+    assert a.x2 - a.x1 < config.theme_v3.durations.icon_size
+    assert a.x2 <= b.x1 + 1e-6  # clear by their dates...
+    assert a.row_y != b.row_y  # ...but not once the icons reach past them
+
+
+def test_bar_text_takes_its_colour_from_its_text_style(tmp_path):
+    renderer, config, _ = _render_bars(tmp_path, [_dur("Build", "20260309", "20260320", color="navy")])
+
+    (name,) = _texts(renderer, "ec-event-name")
+    assert name["fill"] == config.theme_v3.text.event_name.color
+
+
+def test_what_a_bar_cannot_show_reaches_the_details_record(tmp_path):
+    renderer, _, _ = _render_bars(
+        tmp_path,
+        [_dur("A name far too long for two days", "20260309", "20260310")],
+        compactplan_duration_show_start_date=True,
+    )
+
+    kinds = {e.kind for e in renderer.details_record.exceptions}
+    assert {"date_omitted", "content_dropped"} <= kinds
 
 
 def test_symbols_explain_the_before_arrow_only_when_a_bar_starts_early(tmp_path):

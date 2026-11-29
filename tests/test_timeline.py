@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,8 @@ from band_helpers import set_bands, set_fields, set_orientation, update_theme
 from fakes import FakeCalendarDB
 
 from config.config import create_calendar_config, setfontsizes
-from renderers.text_utils import string_width
 from shared.data_models import Event
+from shared.duration_bar import bar_height
 from shared.orientation import Orientation, Side
 from shared.rule_engine import StyleResult
 from shared.span import Frame
@@ -28,6 +29,12 @@ from visualizers.timeline.renderer import (
 # The duration layout and drawing take an Frame; these build one.
 _FRAME_D0 = arrow.get("20260101", "YYYYMMDD")
 _FRAME_D1 = arrow.get("20261231", "YYYYMMDD")
+
+
+def _show_bar_dates(config, **dates):
+    """Switch both bar dates on (the schema leaves them off)."""
+    update_theme(config, durations={"dates": {"show_start": True, "show_end": True, **dates}})
+    return config
 
 
 def _hframe(start, end, left: float, right: float, axis_y: float) -> Frame:
@@ -321,9 +328,8 @@ def test_timeline_layout_callouts_produces_callouts_for_each_orientation_side(tm
 
 
 def test_timeline_duration_dates_share_same_y_and_offset_is_configurable(tmp_path):
-    config = _base_config(tmp_path / "timeline_spacing.svg")
+    config = _show_bar_dates(_base_config(tmp_path / "timeline_spacing.svg"), format="MMM D")
     set_fields(config, timeline_duration_offset_y=140.0)
-    set_fields(config, timeline_date_format="MMM D")
 
     renderer = _CaptureTimelineRenderer()
     renderer._page_width = config.pageX
@@ -336,10 +342,8 @@ def test_timeline_duration_dates_share_same_y_and_offset_is_configurable(tmp_pat
 
     renderer._draw_duration(config, laid_out[0], _haxis(300.0))
 
-    start_label = arrow.get("20260110", "YYYYMMDD").format("MMM D")
-    end_label = arrow.get("20260210", "YYYYMMDD").format("MMM D")
-    y_start = next(c["y"] for c in renderer.text_calls if c["text"] == start_label)
-    y_end = next(c["y"] for c in renderer.text_calls if c["text"] == end_label)
+    y_start = next(c["y"] for c in renderer.text_calls if c["text"] == "Jan 10")
+    y_end = next(c["y"] for c in renderer.text_calls if c["text"] == "Feb 10")
     assert y_start == y_end
 
     # The duration bar is drawn as the first rect in _draw_duration.
@@ -348,9 +352,9 @@ def test_timeline_duration_dates_share_same_y_and_offset_is_configurable(tmp_pat
     assert round(bar["y"] - 300.0, 2) == 140.0
 
 
-def test_timeline_date_format_is_configurable(tmp_path):
-    config = _base_config(tmp_path / "timeline_format.svg")
-    set_fields(config, timeline_date_format="YYYY-MM-DD")
+def test_timeline_bar_dates_follow_the_duration_date_format(tmp_path):
+    config = _show_bar_dates(_base_config(tmp_path / "timeline_format.svg"), format="YYYY-MM-DD")
+    set_fields(config, timeline_date_format="MMM D")  # callouts and marks, not bars
 
     renderer = _CaptureTimelineRenderer()
     renderer._page_width = config.pageX
@@ -363,8 +367,7 @@ def test_timeline_date_format_is_configurable(tmp_path):
     renderer._draw_duration(config, laid_out[0], _haxis(300.0))
 
     labels = {c["text"] for c in renderer.text_calls}
-    assert "2026-01-10" in labels
-    assert "2026-02-10" in labels
+    assert {"2026-01-10", "2026-02-10"} <= labels
 
 
 def test_timeline_marker_defaults_to_filled_circle_and_icon_uses_circle(tmp_path):
@@ -402,6 +405,7 @@ def test_timeline_callout_uses_configured_event_name_and_notes_font_sizes(tmp_pa
     config = _base_config(tmp_path / "timeline_callout_sizes.svg")
     set_fields(config, timeline_name_text_font_size=15.0)
     set_fields(config, timeline_notes_text_font_size=11.0)
+    update_theme(config, timeline={"bar_rows": 2})
     renderer = _CaptureTimelineRenderer()
 
     event = Event(task_name="Launch", start="20260110", end="20260110", notes="Go live")
@@ -503,7 +507,6 @@ def test_timeline_duration_uses_configured_name_and_notes_font_sizes(tmp_path):
     config = _base_config(tmp_path / "timeline_duration_sizes.svg")
     set_fields(config, timeline_name_text_font_size=13.0)
     set_fields(config, timeline_notes_text_font_size=9.0)
-    config.include_notes = True
     renderer = _CaptureTimelineRenderer()
 
     event = Event(
@@ -518,40 +521,16 @@ def test_timeline_duration_uses_configured_name_and_notes_font_sizes(tmp_path):
         start_x=250.0,
         end_x=410.0,
         lane=0,
-        min_width=40.0,
+        rows=2,
+        offset=30.0,
+        thickness=28.0,
     )
     renderer._draw_duration(config, duration, _haxis(300.0))
 
     name = [c for c in renderer.text_calls if c["text"] == "Imaginary Sprint 4"]
     notes = [c for c in renderer.text_calls if c["text"] == "Execution window"]
-    assert name and 0 < name[0]["size"] <= 13.0
-    assert notes and 0 < notes[0]["size"] <= 9.0
-
-
-def test_timeline_duration_uses_configured_box_height_and_text_width(tmp_path):
-    """`box_width` is the width the text wants, not a width bars are grown to.
-
-    Bar edges belong to the dates, so a configured width that the date span
-    cannot supply makes the bar overflow rather than stretch.
-    """
-    config = _base_config(tmp_path / "timeline_duration_box.svg")
-    set_fields(config, timeline_duration_box_height=34.0)
-    set_fields(config, timeline_duration_box_width=140.0)
-    renderer = TimelineRenderer()
-    renderer._page_width = config.pageX
-    renderer._page_height = config.pageY
-
-    start = arrow.get("20260101", "YYYYMMDD")
-    end = arrow.get("20260331", "YYYYMMDD")
-    durations = [Event(task_name="A", start="20260110", end="20260110", notes="B")]
-    laid_out = renderer._layout_durations(config, durations, _hframe(start, end, 60.0, 730.0, 300.0))
-    assert len(laid_out) == 1
-    assert laid_out[0].min_width == 140.0
-    assert (laid_out[0].end_x - laid_out[0].start_x) < 140.0
-    assert laid_out[0].text_overflow
-
-    _, _, _, bar_h = renderer._duration_metrics(config)
-    assert bar_h == 34.0
+    assert [c["size"] for c in name] == [13.0]
+    assert [c["size"] for c in notes] == [9.0]
 
 
 def test_timeline_shrinks_text_when_box_constraints_are_tight(tmp_path):
@@ -792,7 +771,6 @@ def test_vertical_durations_also_only_connect_at_the_start(tmp_path):
         lane=0,
         start_y=200.0,
         end_y=260.0,
-        min_width=0.0,
         orientation=Orientation.VERTICAL,
         lane_side=Side.PRIMARY,
     )
@@ -1172,25 +1150,14 @@ def test_a_theme_without_a_missing_icon_still_clamps_the_leader(tmp_path):
     assert renderer.line_calls[0]["y2"] < bar_y
 
 
-def test_a_duration_row_is_just_its_bar(tmp_path):
-    """The dates ride inside the bar, so no band is reserved beneath it."""
-    config, _events = _overflow_setup(tmp_path, "ovf_dates.svg")
-    renderer = _CaptureOverflowRenderer()
-    _t, _n, _date_size, bar_h = renderer._duration_metrics(config)
-    assert renderer._duration_row_extent(config) == pytest.approx(bar_h)
-
-
-# ── The duration bar's three-column grid ──────────────────────────────────
+# ── The standard duration bar on a timeline ───────────────────────────────
 #
-# The bar carries the callout box's grid with one column more: the event's
-# icon over its start date, the name over the notes, and the end date at the
-# far end. Nothing is resized to its text — a bar's edges are its dates — so
-# a bar too narrow for its text breaks the name over both rows of the middle
-# column and condenses every cell of the bar by one shared factor.
+# How a bar fits its contents is the shared fitting's business
+# (tests/test_duration_bar.py); these cover what the timeline does with it.
 
 
 def _drawn_duration(tmp_path, name, event, axis_y=300.0):
-    config = _base_config(tmp_path / name)
+    config = _show_bar_dates(_base_config(tmp_path / name))
     renderer = _CaptureOverflowRenderer()
     renderer._page_width, renderer._page_height = config.pageX, config.pageY
     bars = renderer._layout_durations(
@@ -1218,93 +1185,26 @@ def test_the_start_and_end_dates_are_drawn_inside_the_bar(tmp_path):
         assert bar_y <= date_call["y"] <= bar_y + bar_h
 
 
-def test_the_start_date_sits_at_the_left_end_and_the_end_date_at_the_right(tmp_path):
+def test_the_start_date_leads_the_bar_and_the_end_date_closes_it(tmp_path):
     event = Event(task_name="Build", start="20260210", end="20260320")
     _config, renderer, bar = _drawn_duration(tmp_path, "in_bar_ends.svg", event)
 
     start_date, end_date = _date_texts(renderer)
-    assert start_date["anchor"] == "start"
-    assert end_date["anchor"] == "end"
-    assert start_date["x"] == pytest.approx(bar.start_x + 3.0)
-    assert end_date["x"] == pytest.approx(bar.end_x - 3.0)
-    # Both on the second row, under the icon and the name.
-    assert start_date["y"] == pytest.approx(end_date["y"])
-    titles = [c for c in renderer.text_calls if c.get("css_class") == "ec-event-name"]
-    assert titles and titles[0]["y"] < start_date["y"]
-
-
-def test_the_name_is_centred_between_the_two_date_columns(tmp_path):
-    # Wide enough that nothing is condensed — a bar that overflows hands
-    # every cell the same reduced width instead (see the condensing tests).
-    event = Event(task_name="Build", start="20260210", end="20260501")
-    config, renderer, bar = _drawn_duration(tmp_path, "in_bar_mid.svg", event)
-    assert not bar.text_overflow
-
     title = next(c for c in renderer.text_calls if c.get("css_class") == "ec-event-name")
-    assert title["anchor"] == "middle"
-    assert title["x"] == pytest.approx((bar.start_x + bar.end_x) / 2.0)
-    # Its cell is the middle column, so it never reaches the dates.
-    inner_w = (bar.end_x - bar.start_x) - 6.0
-    _off, mid = renderer._duration_cell_layout(config, inner_w)[1]
-    assert title["max_width"] == pytest.approx(mid)
+    assert bar.start_x < start_date["x"] < title["x"] < end_date["x"] < bar.end_x
 
 
-def test_the_two_side_columns_are_the_same_width(tmp_path):
-    config = _base_config(tmp_path / "grid_cols.svg")
-    renderer = TimelineRenderer()
-    (off1, side1), (off2, mid), (off3, side3) = renderer._duration_cell_layout(config, 200.0)
-    assert side1 == side3 == pytest.approx(200.0 * config.theme_v3.timeline.events.icon_column_ratio)
-    assert off1 == 0.0 and off3 + side3 == pytest.approx(200.0)
-    # The middle column keeps a gap clear of each date column.
-    assert off2 == pytest.approx(side1 + 4.0)
-    assert side1 + mid + side3 + 8.0 == pytest.approx(200.0)
-
-
-def test_a_theme_can_widen_a_duration_bar_side_column(tmp_path):
-    config = _base_config(tmp_path / "grid_ratio.svg")
-    set_fields(config, timeline_duration_icon_column_ratio=0.3)
-    renderer = TimelineRenderer()
-    (_o1, side), (_o2, mid), (_o3, side3) = renderer._duration_cell_layout(config, 200.0)
-    assert side == side3 == pytest.approx(60.0)
-    assert mid == pytest.approx(80.0 - 8.0)
-
-
-def test_the_event_icon_leads_the_row_above_the_start_date(tmp_path):
+def test_a_horizontal_bar_runs_start_date_icon_name(tmp_path):
     event = Event(task_name="Build", start="20260210", end="20260320", icon="rocket")
-    config = _base_config(tmp_path / "grid_icon.svg")
+    config = _show_bar_dates(_base_config(tmp_path / "bar_order.svg"))
     set_fields(config, timeline_duration_icon_visible=True)
-    renderer = _CaptureOverflowRenderer()
-    renderer._page_width, renderer._page_height = config.pageX, config.pageY
-    bars = renderer._layout_durations(
-        config,
-        [event],
-        _hframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 50.0, 700.0, 300.0),
-    )
+    _config, renderer, bars = _aligned_bars(tmp_path, "bar_order.svg", [event], config=config)
     renderer._draw_duration(config, bars[0], _haxis(300.0))
 
-    icons = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
-    assert [c["icon"] for c in icons] == ["rocket"]
-    start_date = _date_texts(renderer)[0]
-    # First column, first row: over the start date, at the bar's left end.
-    assert icons[0]["x"] < (bars[0].start_x + bars[0].end_x) / 2.0
-    assert icons[0]["y"] < start_date["y"]
-
-
-def test_a_bar_too_narrow_for_its_dates_overflows_instead_of_growing(tmp_path):
-    """A one-day event cannot hold both dates plus its name — and says so."""
-    config = _base_config(tmp_path / "in_bar_width.svg")
-    renderer = _CaptureOverflowRenderer()
-    renderer._page_width, renderer._page_height = config.pageX, config.pageY
-    bars = renderer._layout_durations(
-        config,
-        [Event(task_name="Ship", start="20260210", end="20260210")],
-        _hframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 50.0, 700.0, 300.0),
-    )
-    bar = bars[0]
-    assert bar.end_x - bar.start_x < renderer._duration_full_extent(
-        config, bars[0].event, arrow.get("20260101", "YYYYMMDD")
-    )
-    assert bar.text_overflow
+    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
+    assert icon["icon"] == "rocket"
+    title = next(c for c in renderer.text_calls if c.get("css_class") == "ec-event-name")
+    assert _date_texts(renderer)[0]["x"] < icon["x"] < title["x"]
 
 
 # ── Bar edges line up on their dates ──────────────────────────────────────
@@ -1377,9 +1277,6 @@ def test_a_bar_spans_exactly_its_two_dates(tmp_path):
     bar = bars[0]
     assert bar.start_x == pytest.approx(_day_x(renderer, "20260316"))
     assert bar.end_x == pytest.approx(_day_x(renderer, "20260321"))
-    # ...even though the name does not fit in that span.
-    assert bar.end_x - bar.start_x < bar.min_width
-    assert bar.text_overflow
 
 
 def test_a_bar_at_the_left_margin_is_not_pushed_right_either(tmp_path):
@@ -1420,198 +1317,109 @@ def test_a_vertical_bar_also_marks_only_its_start_date(tmp_path):
     assert marker_ys == [bars[0].start_y]
 
 
-# ── Overflowing a bar's grid ──────────────────────────────────────────────
-#
-# A bar cannot be widened — its edges are its dates — so a bar too narrow
-# for its text spends the middle column's second row on the rest of the
-# name instead of the notes, and condenses every cell of the bar by the one
-# factor the tightest of them needs.
+def test_lanes_stack_by_bar_height_and_the_lane_gap(tmp_path):
+    """The dates ride inside the bar, so no band is reserved beneath it."""
+    config, renderer, bars = _aligned_bars(
+        tmp_path,
+        "in_bar_stride.svg",
+        [Event(task_name=f"T{i}", start="20260210", end="20260320", wbs=f"1.{i}") for i in range(3)],
+    )
+    by_lane = {b.lane: b for b in bars}
+    assert len(by_lane) >= 2
+
+    base = renderer._duration_base_style(config)
+    lane_gap = max(config.theme_v3.timeline.duration_lane_gap_y, base.date_size * 0.9)
+    y0, h0 = _bar_y(renderer, config, by_lane[0], 300.0)
+    y1, _ = _bar_y(renderer, config, by_lane[1], 300.0)
+    assert h0 == pytest.approx(bar_height(1, base))
+    assert y1 - y0 == pytest.approx(h0 + lane_gap)
 
 
-def _overflow_drawn(tmp_path, name, event, config=None, **cfg):
-    config = config or _base_config(tmp_path / name)
-    set_fields(config, **cfg)
-    config, renderer, bars = _aligned_bars(tmp_path, name, [event], config=config)
+@pytest.mark.parametrize("rows", [1, 2])
+def test_bar_thickness_comes_from_its_text_and_the_theme_rows(tmp_path, rows):
+    config = _base_config(tmp_path / "rows.svg")
+    update_theme(config, timeline={"bar_rows": rows})
+    event = Event(task_name="Build", start="20260210", end="20260501", notes="Execution window")
+    config, renderer, bars = _aligned_bars(tmp_path, "rows.svg", [event], config=config)
     renderer._draw_duration(config, bars[0], _haxis(300.0))
-    return config, renderer, bars[0]
+
+    assert bars[0].thickness == pytest.approx(bar_height(rows, renderer._duration_base_style(config)))
+    assert ("Execution window" in [c["text"] for c in renderer.text_calls]) == (rows == 2)
 
 
-def _names(renderer):
-    return [c for c in renderer.text_calls if c.get("css_class") == "ec-event-name"]
-
-
-def test_an_overflowing_bar_draws_no_overflow_icon(tmp_path):
-    """The mark is gone: the two-line name says the same thing, legibly."""
-    event = Event(task_name="A name much wider than this bar", start="20260316", end="20260410")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_icon.svg", event)
-    assert bar.text_overflow
-    assert [c for c in renderer.icon_calls if c.get("css_class") == "ec-overflow-icon"] == []
-
-
-def test_a_bar_with_room_carries_no_overflow_mark(tmp_path):
-    event = Event(task_name="Build", start="20260210", end="20260501")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_none.svg", event)
-    assert not bar.text_overflow
-    assert [c for c in renderer.icon_calls if c.get("css_class") == "ec-overflow-icon"] == []
-
-
-def test_an_overflowing_name_breaks_over_the_middle_column_two_rows(tmp_path):
-    """Half a name reads as a different activity; two lines of it do not."""
-    # Wide enough for the icon and the name, too narrow for all of the name
-    # plus the two in-bar dates.
-    event = Event(task_name="A name much wider than this bar", start="20260316", end="20260410")
-    config, renderer, bar = _overflow_drawn(tmp_path, "ovl_name.svg", event)
-    assert bar.text_overflow
-
-    names = _names(renderer)
-    assert len(names) == 2
-    assert " ".join(n["text"] for n in names) == event.task_name  # every word
-    assert not any("…" in n["text"] for n in names)
-    # Both lines in the middle column, one row above the other.
-    assert names[0]["x"] == pytest.approx(names[1]["x"])
-    assert names[0]["y"] < names[1]["y"]
-    # Full font size, squeezed on X into what the bar has left.
-    title_size, _n, _d, _bar_h = renderer._duration_metrics(config)
-    assert all(n["size"] == pytest.approx(title_size) for n in names)
-    assert all(0 < n["max_width"] <= bar.end_x - bar.start_x for n in names)
-
-
-def test_the_two_lines_of_a_broken_name_are_balanced(tmp_path):
-    """Splitting at the middle word leaves one line long and one short."""
-    renderer = TimelineRenderer()
-    font_path = renderer._safe_font_path("Roboto")
-    first, second = renderer._split_name_two_lines("Integration and acceptance testing", font_path, 10.0)
-    assert (first, second) == ("Integration and", "acceptance testing")
-
-
-def test_a_single_word_name_is_not_broken_in_half(tmp_path):
-    renderer = TimelineRenderer()
-    assert renderer._split_name_two_lines("Reconciliation", renderer._safe_font_path("Roboto"), 10.0) == (
-        "Reconciliation",
-        "",
-    )
-
-
-def test_an_overflowing_bar_drops_its_notes_for_the_name(tmp_path):
-    """The second row is the rest of the name; the description gives way."""
-    event = Event(
-        task_name="A name much wider than this bar",
-        start="20260316",
-        end="20260410",
-        notes="notes that will not fit either",
-    )
-    _config, renderer, _bar = _overflow_drawn(tmp_path, "ovl_dates.svg", event, include_notes=True)
-    assert len(_date_texts(renderer)) == 2  # the grid otherwise holds
-    assert [c for c in renderer.text_calls if c.get("css_class") == "ec-event-notes"] == []
-    assert len(_names(renderer)) == 2
-
-
-def test_a_bar_with_room_keeps_its_notes(tmp_path):
-    event = Event(task_name="Build", start="20260210", end="20260501", notes="a short note")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_keep_notes.svg", event, include_notes=True)
-    assert not bar.text_overflow
-    notes = [c for c in renderer.text_calls if c.get("css_class") == "ec-event-notes"]
-    assert [n["text"] for n in notes] == ["a short note"]
-    assert len(_names(renderer)) == 1
-
-
-def test_everything_in_a_condensed_bar_condenses_by_the_same_factor(tmp_path):
-    """One squashed line beside a full-width date read as two typefaces."""
-    event = Event(task_name="A name much wider than this bar", start="20260316", end="20260410", icon="rocket")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_uniform.svg", event, timeline_duration_icon_visible=True)
-    assert bar.text_overflow
-
-    drawn = [c for c in renderer.text_calls if c.get("css_class") in ("ec-event-name", "ec-duration-date")]
-    assert len(drawn) == 4  # two name lines, two dates
-    factors = [c["max_width"] / string_width(c["text"], renderer._safe_font_path(c["font"]), c["size"]) for c in drawn]
-    assert max(factors) == pytest.approx(min(factors))
-    assert min(factors) < 1.0  # it really is condensing
-
-    # ...and the icon narrows with them, on the same axis.
-    icon = next(c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon")
-    assert f"scale({factors[0]:.6f} 1.000000)" in (icon.get("transform") or "")
-
-
-def test_a_bar_with_room_condenses_nothing(tmp_path):
-    event = Event(task_name="Build", start="20260210", end="20260501", icon="rocket")
-    _config, renderer, bar = _overflow_drawn(
-        tmp_path, "ovl_uncondensed.svg", event, timeline_duration_icon_visible=True
-    )
-    assert not bar.text_overflow
-    icon = next(c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon")
-    assert icon.get("transform") is None
-
-
-def test_a_bar_with_room_keeps_its_full_name_and_dates(tmp_path):
-    event = Event(task_name="Build", start="20260210", end="20260501")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_wide.svg", event)
-    assert not bar.text_overflow
-
-    names = _names(renderer)
-    assert names and names[0]["text"] == "Build"
-    assert len(_date_texts(renderer)) == 2
-
-
-def test_a_bar_too_narrow_to_grid_draws_nothing_inside(tmp_path):
-    """Every cell would be narrower than its ink, so the rect stands alone."""
-    event = Event(task_name="A name much wider than this bar", start="20260316", end="20260320")
-    _config, renderer, _bar = _overflow_drawn(tmp_path, "ovl_bare.svg", event)
-
-    assert [c for c in renderer.icon_calls if c.get("css_class") == "ec-overflow-icon"] == []
-    assert _names(renderer) == []
-    assert _date_texts(renderer) == []
-
-
-def test_a_hairline_bar_draws_nothing_it_cannot_fit(tmp_path):
-    """One day on a six-month axis: no column wide enough to draw into."""
-    event = Event(task_name="Ship it", start="20260316", end="20260316")
-    _config, renderer, bar = _overflow_drawn(tmp_path, "ovl_hairline.svg", event)
-    assert bar.end_x - bar.start_x < 4.0  # one day of a six-month axis
-    assert _names(renderer) == []
-    assert _date_texts(renderer) == []
-
-
-def test_the_row_no_longer_reserves_a_band_under_the_bar(tmp_path):
-    """Reclaiming that band is what lets the lanes pack tighter."""
-    config = _base_config(tmp_path / "in_bar_stride.svg")
+def test_outer_lanes_fall_back_to_one_row_before_they_leave_the_page(tmp_path):
+    config = _base_config(tmp_path / "fallback.svg")
+    update_theme(config, timeline={"bar_rows": 2})
+    events = [Event(task_name=f"T{i}", start="20260210", end="20260501", wbs=f"1.{i}", notes="n") for i in range(8)]
     renderer = _CaptureOverflowRenderer()
     renderer._page_width, renderer._page_height = config.pageX, config.pageY
-    events = [Event(task_name=f"T{i}", start="20260210", end="20260320", wbs=f"1.{i}") for i in range(3)]
-    bars = renderer._layout_durations(
-        config,
-        events,
-        _hframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 50.0, 700.0, 300.0),
-    )
-    lanes = sorted({b.lane for b in bars})
-    assert len(lanes) >= 2
+    frame = _hframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 50.0, 700.0, 300.0)
+    tall = renderer._layout_durations(config, events, frame)
+    assert {b.rows for b in tall} == {2}
+    # Room for the first three two-row lanes and no more.
+    third = sorted(tall, key=lambda b: b.lane)[2]
+    limit = third.offset + third.thickness + 1.0
 
-    _t, _n, date_size, bar_h = renderer._duration_metrics(config)
-    lane_gap = max(config.theme_v3.timeline.duration_lane_gap_y, date_size * 0.9)
-    y0, _ = _bar_y(renderer, config, bars[0], 300.0)
-    y1, _ = _bar_y(renderer, config, next(b for b in bars if b.lane == 1), 300.0)
-    assert y1 - y0 == pytest.approx(bar_h + lane_gap)
+    fitted = sorted(
+        renderer._layout_durations(config, events, frame, rooms={Side.SECONDARY: limit}), key=lambda b: b.lane
+    )
+
+    assert [b.rows for b in fitted] == [2, 2, 2, 1, 1, 1, 1, 1]
+    one_row = bar_height(1, renderer._duration_base_style(config))
+    assert all(b.thickness == pytest.approx(one_row) for b in fitted[3:])
+    # Lanes never overlap, whatever their rows.
+    for inner, outer in pairwise(fitted):
+        assert outer.offset >= inner.offset + inner.thickness
+
+
+def test_a_bar_shorter_than_its_icon_keeps_that_room_clear_in_its_lane(tmp_path):
+    config = _base_config(tmp_path / "overhang.svg")
+    renderer = _CaptureOverflowRenderer()
+    renderer._page_width, renderer._page_height = config.pageX, config.pageY
+    # Ten years across 650pt: each bar is far narrower than its icon.
+    frame = _hframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20351231", "YYYYMMDD"), 50.0, 700.0, 300.0)
+    config.userstart, config.userend = "20260101", "20351231"
+    gap = max(10.0, config.pageX * 0.01)
+    icon = renderer._duration_base_style(config).icon_size
+    first = Event(task_name="A", start="20260110", end="20260112")
+    # Starts just past the lane gap from the first bar's end: clear by dates, not by icons.
+    day = arrow.get("20260113", "YYYYMMDD")
+    while frame.pos(day) < frame.pos(arrow.get("20260113", "YYYYMMDD")) + gap:
+        day = day.shift(days=1)
+    second = Event(task_name="B", start=day.format("YYYYMMDD"), end=day.shift(days=2).format("YYYYMMDD"))
+
+    a, b = renderer._layout_durations(config, [first, second], frame)
+
+    assert a.end_x - a.start_x < icon
+    assert a.lane != b.lane
+
+
+def test_what_a_bar_cannot_show_reaches_the_details_record(tmp_path):
+    from renderers.details_record import DetailsRecord
+
+    event = Event(
+        task_name="A name much wider than this bar", start="20260316", end="20260320", number_icon="darksquare-01"
+    )
+    config = _show_bar_dates(_base_config(tmp_path / "notices.svg"))
+    config, renderer, bars = _aligned_bars(tmp_path, "notices.svg", [event], config=config)
+    renderer.details_record = DetailsRecord("timeline", [event])
+    renderer._draw_duration(config, bars[0], _haxis(300.0))
+
+    kinds = {e.kind for e in renderer.details_record.exceptions}
+    assert {"date_omitted", "content_dropped", "number_substituted"} <= kinds
 
 
 def test_vertical_bars_carry_their_dates_inside_too(tmp_path):
-    config = _base_config(tmp_path / "in_bar_vertical.svg")
-    set_orientation(config, "vertical")
-    renderer = _CaptureOverflowRenderer()
-    renderer._page_width, renderer._page_height = config.pageX, config.pageY
-    bars = renderer._layout_durations(
-        config,
-        [Event(task_name="Build", start="20260210", end="20260320")],
-        _vframe(arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 50.0, 700.0, 200.0),
-        Side.PRIMARY,
+    config = _show_bar_dates(_base_config(tmp_path / "in_bar_vertical.svg"))
+    config, renderer, bars = _vertical_bars(
+        tmp_path, "in_bar_vertical.svg", [Event(task_name="Build", start="20260210", end="20260320")], config=config
     )
     renderer._draw_duration(config, bars[0], _vaxis(200.0))
 
-    dates = _date_texts(renderer)
-    assert len(dates) == 2
-    # Rotated with the label, and pulled in from each along-axis end.
-    for date_call in dates:
-        assert "rotate(-90" in (date_call.get("transform") or "")
-    cx_values = {round(d["x"], 3) for d in dates}
-    assert len(cx_values) == 2  # one toward each end, not stacked
+    start_date, end_date = _date_texts(renderer)
+    # Turned with the label, the start date toward the top and the end date toward the bottom.
+    assert all("rotate(-90" in (d.get("transform") or "") for d in (start_date, end_date))
+    assert start_date["y"] < end_date["y"]
 
 
 # ── Vertical bars align on their dates too ────────────────────────────────
@@ -1651,8 +1459,6 @@ def test_a_vertical_bar_spans_exactly_its_two_dates(tmp_path):
     bar = bars[0]
     assert bar.start_y == pytest.approx(_day_y(renderer, "20260316"))
     assert bar.end_y == pytest.approx(_day_y(renderer, "20260321"))
-    assert bar.end_y - bar.start_y < bar.min_width
-    assert bar.text_overflow
 
 
 def test_vertical_bars_sharing_a_date_share_an_edge(tmp_path):
@@ -1666,60 +1472,6 @@ def test_vertical_bars_sharing_a_date_share_an_edge(tmp_path):
     )
     short, long_ = bars
     assert short.start_y == pytest.approx(long_.start_y)
-
-
-def test_an_overflowing_vertical_bar_breaks_its_name_over_two_rows(tmp_path):
-    config, renderer, bars = _vertical_bars(
-        tmp_path,
-        "v_overflow.svg",
-        [Event(task_name="A name much longer than this bar", start="20260210", end="20260310")],
-    )
-    bar = bars[0]
-    assert bar.text_overflow
-    renderer._draw_duration(config, bar, _vaxis(200.0))
-
-    assert [c for c in renderer.icon_calls if c.get("css_class") == "ec-overflow-icon"] == []
-
-    names = _names(renderer)
-    assert len(names) == 2
-    assert " ".join(n["text"] for n in names) == "A name much longer than this bar"
-    assert all("rotate(-90" in (n.get("transform") or "") for n in names)
-    # Condensed along the bar's own axis, which the rotation made x.
-    assert all(0 < n["max_width"] <= bar.end_y - bar.start_y for n in names)
-    # The two rows run across the bar's thickness, so the lines sit side by
-    # side in pre-rotation y.
-    assert names[0]["y"] != names[1]["y"]
-    # The dates keep their cells: the grid holds, only the room shrinks.
-    dates = _date_texts(renderer)
-    assert len(dates) == 2
-    assert all("rotate(-90" in (d.get("transform") or "") for d in dates)
-
-
-def test_a_condensed_vertical_bar_condenses_its_icon_along_the_axis(tmp_path):
-    """The rows run down the page here, so the squeeze is on y, not x."""
-    config, renderer, bars = _vertical_bars(
-        tmp_path,
-        "v_squeeze.svg",
-        [Event(task_name="A name much longer than this bar " * 6, icon="rocket", start="20260210", end="20260310")],
-    )
-    set_fields(config, timeline_duration_icon_visible=True)
-    renderer._draw_duration(config, bars[0], _vaxis(200.0))
-
-    icon = next(c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon")
-    transform = icon.get("transform") or ""
-    assert "scale(1.000000 " in transform
-
-
-def test_a_vertical_bar_with_room_keeps_its_full_label(tmp_path):
-    config, renderer, bars = _vertical_bars(
-        tmp_path,
-        "v_wide.svg",
-        [Event(task_name="Build", start="20260210", end="20260501")],
-    )
-    assert not bars[0].text_overflow
-    renderer._draw_duration(config, bars[0], _vaxis(200.0))
-    assert [c for c in renderer.icon_calls if c.get("css_class") == "ec-overflow-icon"] == []
-    assert len(_date_texts(renderer)) == 2
 
 
 # ── Callout box columns ───────────────────────────────────────────────────
@@ -1751,14 +1503,37 @@ def _callout(**overrides):
     return TimelineCallout(**kwargs)
 
 
-def _drawn_callout(tmp_path, name, **overrides):
+def _drawn_callout(tmp_path, name, rows=2, **overrides):
     config = _base_config(tmp_path / name)
+    update_theme(config, timeline={"bar_rows": rows})
     renderer = _CaptureOverflowRenderer()
     renderer._page_width, renderer._page_height = config.pageX, config.pageY
     # An icon only draws when it resolves, and no DB is loaded here.
     renderer._icon_svg_map = {"rocket": '<svg viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'}
     renderer._draw_callout(config, _callout(**overrides), axis_y=300.0)
     return config, renderer
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_callouts_show_notes_with_two_rows(tmp_path, rows):
+    _config, renderer = _drawn_callout(tmp_path, "callout_rows.svg", rows=rows)
+
+    assert bool([c for c in renderer.text_calls if c.get("css_class") == "ec-event-notes"]) == (rows == 2)
+    assert [c for c in renderer.text_calls if c.get("css_class") == "ec-event-name"]
+
+
+def test_callout_boxes_are_sized_without_notes_they_will_not_show(tmp_path):
+    from visualizers.timeline.packing import resolve_box_size
+
+    config = _base_config(tmp_path / "box_size.svg")
+    set_fields(config, timeline_event_box_width=None)
+    events = [Event(task_name="Go", start="20260110", end="20260110", notes="A very much longer note than the name")]
+    widths = []
+    for rows in (1, 2):
+        update_theme(config, timeline={"bar_rows": rows})
+        widths.append(resolve_box_size(events, config)[0])
+
+    assert widths[0] < widths[1]
 
 
 def _by_class(renderer, css_class):
@@ -2037,8 +1812,8 @@ def test_a_vertical_callout_carries_its_start_date(tmp_path):
 
 
 def test_a_vertical_duration_bar_shows_the_event_icon(tmp_path):
-    """`timeline.duration_icon_visible` reached only horizontal bars."""
-    event = Event(task_name="Build", start="20260210", end="20260501", icon="rocket")
+    """Top to bottom the WBS leads and the icon follows the name; both turn with the bar."""
+    event = Event(task_name="Build", start="20260210", end="20260501", icon="rocket", wbs="1.2")
     config = _base_config(tmp_path / "v_bar_icon.svg")
     set_fields(config, timeline_duration_icon_visible=True)
     config, renderer, bars = _vertical_bars(
@@ -2048,14 +1823,14 @@ def test_a_vertical_duration_bar_shows_the_event_icon(tmp_path):
         config=config,
         renderer=_CaptureOverflowRenderer(),
     )
-    assert not bars[0].text_overflow
     renderer._draw_duration(config, bars[0], _vaxis(200.0))
 
-    icons = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
-    assert [c["icon"] for c in icons] == ["rocket"]
-    # Upright, in the first column — the bar's start end, over the start date.
-    assert icons[0].get("transform") is None
-    assert icons[0]["y"] < (bars[0].start_y + bars[0].end_y) / 2.0
+    (icon,) = [c for c in renderer.icon_calls if c.get("css_class") == "ec-duration-icon"]
+    assert icon["icon"] == "rocket"
+    assert icon["transform"].startswith("rotate(-90 ")
+    wbs = next(c for c in renderer.text_calls if c["text"] == "1.2")
+    name = next(c for c in renderer.text_calls if c["text"] == "Build")
+    assert wbs["y"] < name["y"] < icon["y"]
 
 
 def test_a_vertical_duration_bar_leaves_the_icon_out_when_told_to(tmp_path):

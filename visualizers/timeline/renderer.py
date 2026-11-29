@@ -7,20 +7,31 @@ and duration bars aligned to start/end dates.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import arrow
 
 from config import role_styles
-from config.config import get_font_path, resolve_continuation_icon
+from config.config import get_font_path
 from config.role_styles import role_text
 from config.styles import BoxStyle
+from renderers.duration_bar import (
+    bar_appearance,
+    bar_content,
+    bar_exceptions,
+    bar_rows,
+    draw_duration_bar,
+    plan_bar,
+    record_bar_notices,
+    repeated_number,
+    shows_event_notes,
+)
 from renderers.glyph_cache import get_ink_extents
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
-from renderers.text_utils import string_width
 from renderers.timescale import (
     AxisScale,
     Plan,
@@ -36,6 +47,7 @@ from renderers.today_line import draw_today
 from shared.callouts import evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date
+from shared.duration_bar import BarStyle, bar_height
 from shared.item_order import sort_events, sort_key_for_stable
 from shared.orientation import Orientation, Side
 from shared.palettes import resolve_event_palette
@@ -116,6 +128,9 @@ class TimelineDuration:
     `start_y`/`end_y` on a vertical one, where `start_x`/`end_x` hold the
     axis x.  `continues_left` / `continues_right` mean "starts before" /
     "ends after" the visible range, whichever way the axis runs.
+
+    Across the axis the bar's near edge is `offset` from the axis and it is
+    `thickness` deep, which holds `rows` rows of text.
     """
 
     event: Event
@@ -123,7 +138,6 @@ class TimelineDuration:
     start_x: float
     end_x: float
     lane: int
-    min_width: float
     continues_left: bool = False
     continues_right: bool = False
     style: StyleResult | None = None
@@ -133,13 +147,9 @@ class TimelineDuration:
     # Which side of the axis this bar sits on: PRIMARY is above a horizontal
     # axis and right of a vertical one (see visualizers/timeline/axis.py).
     lane_side: Side = Side.SECONDARY
-    # True when the bar is narrower than `min_width`, i.e. than its own text
-    # needs.  Horizontal bars are never widened past their dates to make room
-    # — both edges belong to the calendar — so the drawer answers this by
-    # breaking the name across the middle column's two rows, dropping the
-    # notes that row would otherwise carry, and condensing every cell of the
-    # bar by one shared factor.
-    text_overflow: bool = False
+    rows: int = 1
+    offset: float = 0.0
+    thickness: float = 0.0
 
     @property
     def along_start(self) -> float:
@@ -150,17 +160,6 @@ class TimelineDuration:
     def along_end(self) -> float:
         """The bar's end date's position along the axis."""
         return self.end_y if self.orientation is Orientation.VERTICAL else self.end_x
-
-
-#: Inset from a duration bar's edge to its in-bar start / end date.
-_DURATION_DATE_PAD_X: float = 3.0
-
-#: Clear space kept between an in-bar date and the bar's title.
-_DURATION_DATE_GAP_X: float = 4.0
-
-#: Smallest drawn size for an icon in a duration bar's side column; a cell
-#: with less room than this is left empty rather than smudged.
-_DURATION_ICON_MIN_SIZE: float = 3.0
 
 
 class TimelineRenderer(BaseSVGRenderer):
@@ -220,9 +219,8 @@ class TimelineRenderer(BaseSVGRenderer):
         (under everything), then durations, callout boxes, the axis with
         ticks/timebands, and finally the today marker.  Returns
         ``(0, [])`` — the timeline emits no overflow *page*; density is
-        labella's problem, not pagination's.  (A duration bar too narrow
-        for its name breaks the name over two rows instead — see
-        :py:meth:`_duration_cells`.)
+        labella's problem, not pagination's.  (A duration bar fits what it
+        can into its length — see :mod:`shared.duration_bar`.)
         """
         area_x, area_y, area_w, area_h = coordinates.get("TimelineArea", (0.0, 0.0, config.pageX, config.pageY))
 
@@ -245,6 +243,7 @@ class TimelineRenderer(BaseSVGRenderer):
         duration_side = self._duration_side(config, label_side)
 
         event_objs = [Event.from_dict(e) for e in events]
+        self._number_counts = Counter(e.number_icon for e in event_objs if e.number_icon)
         self._load_icon_svg_cache(db)
         self._populate_tokens(config)
         resolve_event_palette(config, db)
@@ -386,6 +385,21 @@ class TimelineRenderer(BaseSVGRenderer):
             group_colors=group_colors,
             style_engine=style_engine,
         )
+        # How far from the axis each side's bars may reach before they leave
+        # the paper — the axis is not centred, so each side has its own room.
+        # None under --shrink: the viewBox is grown to whatever the bars
+        # need, so every lane is drawn however deep the stack goes.
+        if orient is Orientation.HORIZONTAL:
+            duration_rooms = {
+                Side.PRIMARY: max(0.0, axis_y - (area_y + top_bands_h)),
+                Side.SECONDARY: max(0.0, (area_y + area_h - bottom_bands_h) - axis_y),
+            }
+        else:
+            duration_rooms = {
+                Side.PRIMARY: max(0.0, area_x + area_w - axis_origin[0]),
+                Side.SECONDARY: max(0.0, axis_origin[0] - area_x),
+            }
+
         durations = self._layout_durations(
             config,
             duration_events,
@@ -393,6 +407,7 @@ class TimelineRenderer(BaseSVGRenderer):
             duration_side,
             style_engine,
             group_colors=group_colors,
+            rooms=None if config.shrink_to_content else duration_rooms,
         )
 
         _horizontal = orient is Orientation.HORIZONTAL
@@ -460,20 +475,6 @@ class TimelineRenderer(BaseSVGRenderer):
                 end_heading=ends.end_heading,
                 css_class="ec-callout-leader",
             )
-        # How far from the axis each side's bars may reach before they leave
-        # the paper — the axis is not centred, so each side has its own room.
-        # None under --shrink: the viewBox is grown to whatever the bars
-        # need, so every lane is drawn however deep the stack goes.
-        if orient is Orientation.HORIZONTAL:
-            duration_rooms = {
-                Side.PRIMARY: max(0.0, axis_y - (area_y + top_bands_h)),
-                Side.SECONDARY: max(0.0, (area_y + area_h - bottom_bands_h) - axis_y),
-            }
-        else:
-            duration_rooms = {
-                Side.PRIMARY: max(0.0, area_x + area_w - axis_origin[0]),
-                Side.SECONDARY: max(0.0, axis_origin[0] - area_x),
-            }
 
         def _duration_room(item: TimelineDuration) -> float | None:
             return None if config.shrink_to_content else duration_rooms[item.lane_side]
@@ -576,16 +577,20 @@ class TimelineRenderer(BaseSVGRenderer):
             min_x = min(min_x, callout.box_x - half_stroke)
             max_x = max(max_x, callout.box_x + callout.box_width + half_stroke)
 
-        d_date_size = self._duration_metrics(config)[2]
+        icon_size = self._duration_base_style(config).icon_size
         for dur in durations:
             near, thickness, sign = self._duration_bar_across(config, dur, frame)
             lo, hi = (near, near + thickness) if sign > 0 else (near - thickness, near)
+            # An icon longer than its bar reaches past both ends of it.
+            overhang = max(0.0, (icon_size - (dur.along_end - dur.along_start)) / 2.0)
             if frame.vertical:
                 min_x = min(min_x, lo)
                 max_x = max(max_x, hi)
-                min_y = min(min_y, dur.start_y - (d_date_size * 1.3))
-                max_y = max(max_y, dur.end_y + (d_date_size * 1.3))
+                min_y = min(min_y, dur.start_y - overhang)
+                max_y = max(max_y, dur.end_y + overhang)
             else:
+                min_x = min(min_x, dur.start_x - overhang)
+                max_x = max(max_x, dur.end_x + overhang)
                 min_y = min(min_y, lo)
                 max_y = max(max_y, hi)
 
@@ -868,6 +873,7 @@ class TimelineRenderer(BaseSVGRenderer):
         side: Side = Side.SECONDARY,
         style_engine: StyleEngine | None = None,
         group_colors: dict[str, str] | None = None,
+        rooms: Mapping[Side, float] | None = None,
     ) -> list[TimelineDuration]:
         """Lay out duration bars in lanes beside the axis, on ``side``.
 
@@ -875,9 +881,11 @@ class TimelineRenderer(BaseSVGRenderer):
         so every bar starting on a given day shares an edge with the others
         and every bar ending on one shares the other — the alignment that
         lets a reader compare bars against the axis and against each other.
-        A bar too short for its own text is flagged ``text_overflow`` rather
-        than lengthened; :py:meth:`_draw_duration` answers that by breaking
-        the name over two rows and condensing the bar.
+        A bar too short for its contents is not lengthened: the standard bar
+        fits what it can into the length it has.  One shorter than its icon
+        keeps the icon's room clear along its lane.  ``rooms`` is how far from
+        the axis each side may reach, which decides each lane's row count
+        (:py:meth:`_stack_lanes`); None leaves every lane the theme's rows.
 
         Chronologically sorted bars pack greedily into the first lane whose
         previous bar ends at least ``min_gap`` earlier; lanes stack away from
@@ -902,6 +910,7 @@ class TimelineRenderer(BaseSVGRenderer):
                 Side.PRIMARY,
                 style_engine,
                 group_colors,
+                rooms,
             ) + self._layout_durations(
                 config,
                 [e for i, e in enumerate(ordered) if i % 2 == 1],
@@ -909,8 +918,10 @@ class TimelineRenderer(BaseSVGRenderer):
                 Side.SECONDARY,
                 style_engine,
                 group_colors,
+                rooms,
             )
 
+        icon_size = self._duration_base_style(config).icon_size
         lane_last_end: list[float] = []
         # Lane each group's rollups reached, so the bars they summarise can
         # be kept further from the axis than their header is.
@@ -941,15 +952,12 @@ class TimelineRenderer(BaseSVGRenderer):
             a0 = frame.pos(start_day)
             a1 = frame.pos(end_day.shift(days=1))  # the bar covers its last day's whole cell
 
-            # What the bar's three-column grid wants, measured along the
-            # axis; nothing is lengthened to reach it, so it only decides
-            # which bars carry the overflow mark.
-            min_length = self._duration_full_extent(config, event, start_day)
+            overhang = max(0.0, (icon_size - (a1 - a0)) / 2.0)
             group = self._rollup_group(config, event)
             lane = self._place_span_in_lane(
                 lane_last_end,
-                a0,
-                a1,
+                a0 - overhang,
+                a1 + overhang,
                 min_gap,
                 self._rollup_lane_floor(rollup_floors, group, event),
             )
@@ -966,8 +974,6 @@ class TimelineRenderer(BaseSVGRenderer):
                     start_x=frame.cross if frame.vertical else a0,
                     end_x=frame.cross if frame.vertical else a1,
                     lane=lane,
-                    min_width=min_length,
-                    text_overflow=(a1 - a0) < min_length,
                     continues_left=start_day.floor("day") < user_start.floor("day"),
                     continues_right=end_day.floor("day") > user_end.floor("day"),
                     style=_sr,
@@ -978,7 +984,50 @@ class TimelineRenderer(BaseSVGRenderer):
                 )
             )
 
-        return out
+        return self._stack_lanes(config, out, side, None if rooms is None else rooms[side])
+
+    def _stack_lanes(
+        self,
+        config: CalendarConfig,
+        bars: list[TimelineDuration],
+        side: Side,
+        limit: float | None,
+    ) -> list[TimelineDuration]:
+        """Give each lane its rows, thickness and distance from the axis.
+
+        Lanes stack outward.  Each takes the theme's rows while it fits
+        within ``limit`` of the axis, and one row otherwise; a lane that
+        still does not fit is left past the limit for the drawing to report.
+        """
+        if not bars:
+            return bars
+        base = self._duration_base_style(config)
+        requested = bar_rows(config, "timeline")
+        styles = [bar_appearance(config, bar.style, bar.color).style for bar in bars]
+        axis_gap = config.theme_v3.timeline.axis_gap
+        if axis_gap is not None:
+            # The one gap events use too: the theme's value, or the rows beside the axis if they need more.
+            offset = max(float(axis_gap), self._beside_height(side))
+        else:
+            offset = max(config.theme_v3.timeline.duration_offset_y, self._min_duration_offset(base.date_size, side))
+        lane_gap = max(config.theme_v3.timeline.duration_lane_gap_y, base.date_size * 0.9)
+
+        placed = list(bars)
+        for lane in range(max(bar.lane for bar in bars) + 1):
+            members = [i for i, bar in enumerate(bars) if bar.lane == lane]
+            in_lane = [styles[i] for i in members] or [base]
+            rows = requested
+            if rows == 2 and limit is not None and offset + max(bar_height(2, st) for st in in_lane) > limit:
+                rows = 1
+            for i in members:
+                placed[i] = replace(bars[i], rows=rows, offset=offset, thickness=bar_height(rows, styles[i]))
+            offset += max(bar_height(rows, st) for st in in_lane) + lane_gap
+        return placed
+
+    @staticmethod
+    def _duration_base_style(config: CalendarConfig) -> BarStyle:
+        """The sizes of a bar no style rule resizes."""
+        return bar_appearance(config, None, "white").style
 
     @staticmethod
     def _place_span_in_lane(
@@ -1069,7 +1118,7 @@ class TimelineRenderer(BaseSVGRenderer):
         per_point = max(1e-6, ascent + descent)
         return max(4.0, min(size, cell_h / per_point))
 
-    def _note_duration(self, item: TimelineDuration) -> None:
+    def _note_duration(self, item: TimelineDuration, color: str) -> None:
         """Record a drawn duration bar: its color, and whether it was clipped."""
         from renderers.details_record import DRAWN_PARTIAL
 
@@ -1077,9 +1126,9 @@ class TimelineRenderer(BaseSVGRenderer):
         if note is None:
             return
         style = item.style or StyleResult()
-        note.assigned_color = item.color
+        note.assigned_color = color
         note.color_source = "style rule" if style.fill_color else "timeline palette"
-        self._note_mark("bar", item.color)
+        self._note_mark("bar", color)
         if item.continues_left or item.continues_right:
             note.continues_before = note.continues_before or item.continues_left
             note.continues_after = note.continues_after or item.continues_right
@@ -1262,7 +1311,7 @@ class TimelineRenderer(BaseSVGRenderer):
 
         # Column 2, row 2: the notes.
         notes = (item.event.notes or "").strip()
-        if notes:
+        if notes and shows_event_notes(config, "timeline"):
             fitted_notes = self._cell_font_size(row_h, notes_path, notes_size)
             self._draw_text(
                 col2_x,
@@ -1313,36 +1362,8 @@ class TimelineRenderer(BaseSVGRenderer):
         far edge is ``near + sign * thickness``.  The connector, the bar and
         the --shrink bounds all place the bar from here.
         """
-        _title, _notes, date_size, thickness = self._duration_metrics(config)
-        axis_gap = config.theme_v3.timeline.axis_gap
-        if axis_gap is not None:
-            # The one gap events use too: the theme's value, or the rows beside the axis if they need more.
-            duration_offset = max(float(axis_gap), self._beside_height(item.lane_side))
-        else:
-            duration_offset = max(
-                config.theme_v3.timeline.duration_offset_y,
-                self._min_duration_offset(date_size, item.lane_side),
-            )
-        lane_gap = max(config.theme_v3.timeline.duration_lane_gap_y, date_size * 0.9)
-        # The start/end dates ride inside the bar, so a lane is the bar plus
-        # the gap to the next one — no label band beside it.
-        lane_stride = thickness + lane_gap
         sign = frame.sign(item.lane_side)
-        if sign > 0:
-            near = frame.cross + duration_offset + (item.lane * lane_stride)
-        else:
-            near = frame.cross - duration_offset - (item.lane * lane_stride)
-        return near, thickness, sign
-
-    def _duration_row_extent(self, config: CalendarConfig) -> float:
-        """Room one duration lane needs across the axis, its dates included.
-
-        The dates sit inside the bar, so the lane is just the rect.  Kept as
-        its own method because `_actual_content_bounds` reserves the same
-        figure and the two must not drift.
-        """
-        _title, _notes, _date_size, bar_h = self._duration_metrics(config)
-        return bar_h
+        return frame.cross + sign * item.offset, item.thickness, sign
 
     @staticmethod
     def _duration_fits(bar_far_edge: float, limit: float | None) -> bool:
@@ -1434,10 +1455,8 @@ class TimelineRenderer(BaseSVGRenderer):
         frame: Frame,
         limit: float | None = None,
     ) -> None:
-        """Draw one placed duration: the bar rect (fill opacity token-first
-        from ``line:duration_bar``), its start marker on the axis,
-        continuation icons when the event runs past the visible range, and
-        the name / notes / date grid inside the bar.
+        """Draw one placed duration as the standard duration bar, with its
+        start marker on the axis, and report what the bar could not show.
 
         A bar whose lane falls past ``limit`` (distance from the axis) is not
         drawn at all — its leader carries the missing-box icon instead (see
@@ -1453,29 +1472,29 @@ class TimelineRenderer(BaseSVGRenderer):
         along_lo = item.along_start
         length = max(1.0, item.along_end - along_lo)
 
-        _dur_bar_style = config.get_line_style("ec-duration-bar")
-        # Bar-rect fill opacity is token-first: themes set it per-visualizer
-        # via a line:duration_bar rule with select: {visualizer: timeline}.
-        _tk_bar_opacity = self._tk("line:duration_bar").get("opacity")
-        _sr = item.style or StyleResult()
-        rect_kwargs = _sr.rect_overrides(
-            fill=item.color,
-            fill_opacity=(_tk_bar_opacity if _tk_bar_opacity is not None else _dur_bar_style.opacity),
-            stroke=item.color,
-            stroke_width=0.9,
-            stroke_opacity=_dur_bar_style.opacity,
-            stroke_dasharray=_dur_bar_style.dasharray or None,
+        rule = item.style or StyleResult()
+        appearance = bar_appearance(config, rule, item.color)
+        content = bar_content(
+            config,
+            item.event,
+            continues_before=item.continues_left,
+            continues_after=item.continues_right,
+            icon=rule.icon if rule.icon is not None else item.event.icon,
+            number_icon=item.event.number_icon,
         )
-        self._draw_rect(*frame.rect(along_lo, length, across_lo, thickness), css_class="ec-duration-bar", **rect_kwargs)
-        self._note_duration(item)
+        plan = plan_bar(config, content, appearance, length, item.rows, orientation=frame.orientation)
+        self._note_duration(item, appearance.box["fill"])
+        draw_duration_bar(
+            self, config, plan, appearance, *frame.rect(along_lo, length, across_lo, thickness), event=item.event
+        )
 
         # Start marker on the main axis.  The end date gets none: the bar's
         # own far end already stands on it, and a dot out on the axis with no
         # leader running to the bar belongs to no bar in particular once
         # several lanes share the day.
         _marker_style = self._marker_box_style(config)
-        marker_fill = _sr.fill_color if _sr.fill_color is not None else item.color
-        marker_stroke = _sr.stroke_color if _sr.stroke_color is not None else _marker_style.stroke
+        marker_fill = rule.fill_color if rule.fill_color is not None else item.color
+        marker_stroke = rule.stroke_color if rule.stroke_color is not None else _marker_style.stroke
         self._draw_circle(
             *frame.xy(along_lo, frame.cross),
             radius=max(2.7, config.theme_v3.events.marker.radius * 0.8),
@@ -1484,581 +1503,10 @@ class TimelineRenderer(BaseSVGRenderer):
             stroke_width=max(0.6, _marker_style.stroke_width * 0.8),
         )
 
-        # Continuation icons for bars clipped by the visible range.
-        # continues_left == event starts before the visualization start
-        # ("before"); continues_right == event ends after it ("after").
-        # Driven by the global `continuation` theme section, whose
-        # [horizontal, vertical] icon pairs pick the glyph for this axis.
-        if (item.continues_left or item.continues_right) and bool(config.theme_v3.continuation.show):
-            cont_h = float(config.theme_v3.continuation.icon_height)
-            cont_color_cfg = config.theme_v3.continuation.icon_color
-            cont_color = cont_color_cfg if cont_color_cfg else item.color
-            across_mid = across_lo + thickness * 0.5
-            orient = "vertical" if frame.vertical else "horizontal"
-            for flag, configured_icon, default_icon, along, anchor, role in (
-                (
-                    item.continues_left,
-                    config.theme_v3.continuation.icon_before,
-                    "arrow-up" if frame.vertical else "arrow-left",
-                    item.along_start + cont_h * 0.5 if frame.vertical else item.along_start,
-                    "middle" if frame.vertical else "start",
-                    "continuation_before",
-                ),
-                (
-                    item.continues_right,
-                    config.theme_v3.continuation.icon_after,
-                    "arrow-down" if frame.vertical else "arrow-right",
-                    item.along_end - cont_h * 0.5 if frame.vertical else item.along_end,
-                    "middle" if frame.vertical else "end",
-                    "continuation_after",
-                ),
-            ):
-                if not flag:
-                    continue
-                if frame.vertical:
-                    icon_x, icon_y = across_mid, along
-                else:
-                    icon_x, icon_y = along, across_mid + cont_h * 0.3
-                self._draw_icon_svg(
-                    resolve_continuation_icon(configured_icon, orient, default_icon),
-                    icon_x,
-                    icon_y,
-                    cont_h,
-                    anchor=anchor,
-                    color=cont_color,
-                    css_class="ec-duration-icon",
-                    details_role=role,
-                )
-
-        if frame.vertical:
-            self._draw_duration_contents_vertical(config, item, across_lo, along_lo, thickness, length, _sr)
-        else:
-            self._draw_duration_contents(config, item, along_lo, across_lo, length, thickness, _sr)
-
-    def _duration_full_extent(
-        self,
-        config: CalendarConfig,
-        event: Event,
-        fallback: arrow.Arrow,
-    ) -> float:
-        """Along-axis extent at which a bar's grid needs no compressing.
-
-        Each side column has to hold its date and the middle one the wider
-        of the name and the notes, so the bar wants whichever of those
-        demands is larger once divided by its column's share.  A theme that
-        sets ``timeline_durations.box_width`` names this outright.  Bars are
-        never grown to it — their edges are their dates — so it only decides
-        which of them break their name over two rows and condense.
-        """
-        configured = (
-            float(config.theme_v3.timeline.durations.box_width)
-            if config.theme_v3.timeline.durations.box_width is not None
-            else 0.0
-        )
-        if configured > 0:
-            return configured
-
-        title_size, notes_size, date_size, _bar_h = self._duration_metrics(config)
-        fonts = self._duration_text_fonts(config, StyleResult())
-        name_w = string_width(event.task_name or "", self._safe_font_path(fonts["name_font"]), title_size)
-        notes_w = (
-            string_width(
-                (event.notes or "").strip(),
-                self._safe_font_path(fonts["notes_font"]),
-                notes_size,
-            )
-            if config.include_notes
-            else 0.0
-        )
-        start_w = string_width(
-            format_arrow_date(
-                self._safe_day(event.start, fallback=fallback),
-                config.theme_v3.events.date.format,
-            ),
-            self._safe_font_path(fonts["start_font"]),
-            date_size,
-        )
-        end_w = string_width(
-            format_arrow_date(
-                self._safe_day(event.end, fallback=fallback),
-                config.theme_v3.events.date.format,
-            ),
-            self._safe_font_path(fonts["end_font"]),
-            date_size,
-        )
-        ratio = min(0.45, max(0.02, self._duration_column_ratio(config)))
-        # The middle column loses a gap on each side; solving
-        # inner*(1-2r) - 2*gap >= text for inner puts the gaps back here.
-        inner = max(
-            max(start_w, end_w) / ratio,
-            (max(name_w, notes_w) + 2.0 * _DURATION_DATE_GAP_X) / max(0.05, 1.0 - 2.0 * ratio),
-        )
-        return inner + 2.0 * _DURATION_DATE_PAD_X
-
-    def _duration_cell_layout(self, config: CalendarConfig, inner_w: float) -> list[tuple[float, float]]:
-        """The three columns of a duration bar, as (offset, width) pairs.
-
-        The two side columns are the same width — the callout box's icon
-        column, mirrored — so the start date at one end and the end date at
-        the other are laid out identically and the name in the middle sits
-        where the eye expects it whatever the dates say.  A gap either side
-        of the middle column keeps a compressed name off the dates it runs
-        between; without it the three read as one run of text.
-        """
-        ratio = min(0.45, max(0.02, self._duration_column_ratio(config)))
-        side = inner_w * ratio
-        gap = _DURATION_DATE_GAP_X if inner_w > 4.0 * _DURATION_DATE_GAP_X else 0.0
-        mid = max(1.0, inner_w - 2.0 * side - 2.0 * gap)
-        return [(0.0, side), (side + gap, mid), (inner_w - side, side)]
-
-    @staticmethod
-    def _duration_column_ratio(config: CalendarConfig) -> float:
-        """Share of a duration bar given to each of its two side columns.
-
-        ``timeline_durations.icon_column_ratio`` when a theme sets one,
-        otherwise whatever the callout boxes use, so the two kinds of box
-        line up without a theme having to say so twice.
-        """
-        configured = config.theme_v3.timeline.durations.icon_column_ratio
-        if configured:
-            return float(configured)
-        return float(config.theme_v3.timeline.events.icon_column_ratio)
-
-    def _duration_text_fonts(self, config: CalendarConfig, _sr: StyleResult) -> dict:
-        """Fonts, colors and opacities for everything inside a duration bar.
-
-        One resolution shared by the horizontal and vertical layouts, which
-        drew from the same tokens through two copies of this until the
-        layouts themselves were made one.
-        """
-        _name_style = config.get_text_style("ec-event-name")
-        _notes_style = config.get_text_style("ec-event-notes")
-        _date_style = config.get_text_style("ec-duration-date")
-        tk_name = self._tk("text:event_name")
-        tk_notes = self._tk("text:event_notes")
-        tk_date = self._tk("text:duration_date")
-
-        name_font_default = tk_name.get("font") or _name_style.font
-        notes_font_default = tk_notes.get("font") or _notes_style.font
-        text_color = tk_name.get("color") or _name_style.color
-        name_font, _, name_color, name_opacity = _sr.text_override(
-            "duration_name",
-            font=name_font_default,
-            color=text_color,
-            opacity=_name_style.opacity,
-        )
-        notes_font, _, notes_color, notes_opacity = _sr.text_override(
-            "duration_notes",
-            font=notes_font_default,
-            color=(tk_notes.get("color") or _notes_style.color or text_color),
-            opacity=_notes_style.opacity,
-        )
-        date_font_base = _date_style.font or tk_date.get("font")
-        date_color_base = _date_style.color or tk_date.get("color") or text_color
-        start_font, _, start_color, _ = _sr.text_override(
-            "duration_start_date", font=date_font_base, color=date_color_base
-        )
-        end_font, _, end_color, _ = _sr.text_override("duration_end_date", font=date_font_base, color=date_color_base)
-        return {
-            "name_font": name_font,
-            "name_color": name_color,
-            "name_opacity": name_opacity,
-            "notes_font": notes_font,
-            "notes_color": notes_color,
-            "notes_opacity": notes_opacity,
-            "start_font": start_font,
-            "start_color": start_color,
-            "end_font": end_font,
-            "end_color": end_color,
-            "text_color": text_color,
-        }
-
-    @staticmethod
-    def _split_name_two_lines(name: str, font_path: str, size: float) -> tuple[str, str]:
-        """Break a name at the word boundary that balances the two lines.
-
-        "Balanced" means the narrower of the two widest lines, since that
-        is what the bar has to condense to fit — splitting at the middle
-        *word* leaves one line long whenever the words are uneven.  A name
-        with no boundary to break at comes back as one line; half a word on
-        each row reads as neither.
-        """
-        words = name.split()
-        if len(words) < 2:
-            return name, ""
-        best_widest, best_at = None, 1
-        for at in range(1, len(words)):
-            widest = max(
-                string_width(" ".join(words[:at]), font_path, size),
-                string_width(" ".join(words[at:]), font_path, size),
-            )
-            if best_widest is None or widest < best_widest:
-                best_widest, best_at = widest, at
-        return " ".join(words[:best_at]), " ".join(words[best_at:])
-
-    def _duration_cells(
-        self,
-        config: CalendarConfig,
-        item: TimelineDuration,
-        fonts: dict,
-        title_size: float,
-    ) -> list[tuple[int, int, str, str]]:
-        """What goes in each cell of a duration bar, as (col, row, kind, text).
-
-        Three columns of two rows, the callout box's grid with one column
-        more: the event's icon over its start date, the name over the
-        notes, and the end date under a cell left empty.  ``kind`` is
-        "icon", "name", "notes" or "date"; the caller places them.
-
-        A bar too narrow for all of that at full size (``text_overflow``)
-        spends the middle column's second row on the *rest of the name*
-        rather than the notes: two condensed lines saying what the activity
-        is beat one line of it above a description neither has room for.
-        """
-        start_day = self._safe_day(item.event.start, fallback=arrow.now())
-        end_day = self._safe_day(item.event.end, fallback=start_day)
-        show_icon = bool(config.theme_v3.durations.show_icons) and bool(item.event.icon)
-        cells: list[tuple[int, int, str, str]] = []
-        if show_icon:
-            cells.append((0, 0, "icon", str(item.event.icon)))
-        cells.append((0, 1, "date", format_arrow_date(start_day, config.theme_v3.events.date.format)))
-        name = item.event.task_name or "(untitled duration)"
-        if item.text_overflow:
-            first, second = self._split_name_two_lines(name, self._safe_font_path(fonts["name_font"]), title_size)
-            cells.append((1, 0, "name", first))
-            if second:
-                cells.append((1, 1, "name", second))
-        else:
-            cells.append((1, 0, "name", name))
-            notes = (item.event.notes or "").strip()
-            if notes and config.include_notes:
-                cells.append((1, 1, "notes", notes))
-        cells.append((2, 1, "date", format_arrow_date(end_day, config.theme_v3.events.date.format)))
-        return cells
-
-    @staticmethod
-    def _duration_cell_style(kind: str, fonts: dict, col: int) -> tuple[str, str, float, str]:
-        """Font, color, opacity and CSS class for one duration text cell.
-
-        Both lines of a broken name are drawn in the name's own style even
-        though the second sits in the notes' row — they are one piece of
-        text, and switching font halfway down reads as two.
-        """
-        return {
-            "name": (fonts["name_font"], fonts["name_color"], fonts["name_opacity"], "ec-event-name"),
-            "notes": (fonts["notes_font"], fonts["notes_color"], fonts["notes_opacity"], "ec-event-notes"),
-        }.get(
-            kind,
-            (
-                fonts["start_font"] if col == 0 else fonts["end_font"],
-                fonts["start_color"] if col == 0 else fonts["end_color"],
-                1.0,
-                "ec-duration-date",
-            ),
-        )
-
-    def _duration_squeeze(
-        self,
-        cells: list[tuple[int, int, str, str]],
-        col_w: tuple[float, ...],
-        row_h: float,
-        fonts: dict,
-        size_for: dict,
-    ) -> float:
-        """The one horizontal condense factor every cell of a bar shares.
-
-        A bar is never widened to its text, so text wider than its cell is
-        condensed into it.  Doing that per cell squashed each line by its
-        own slack, and a name at 40% beside a date at 95% read as two
-        unrelated bits of type sharing a rectangle.  The tightest cell sets
-        the factor and everything in the bar — the other lines, the dates,
-        the icon — is drawn at it.  ``1.0`` when nothing overflows.
-        """
-        squeeze = 1.0
-        for col, _row, kind, text in cells:
-            cell_w = col_w[col]
-            # Icons are drawn at min(cell_w, row_h) and so never overflow;
-            # they take the factor without having a say in it.
-            if cell_w <= 0.5 or not text or kind == "icon":
-                continue
-            font, _color, _opacity, _css = self._duration_cell_style(kind, fonts, col)
-            font_path = self._safe_font_path(font)
-            fitted = self._cell_font_size(row_h, font_path, size_for[kind])
-            measured = string_width(text, font_path, fitted)
-            if measured > 0:
-                squeeze = min(squeeze, cell_w / measured)
-        return min(1.0, squeeze)
-
-    @staticmethod
-    def _squeeze_transform(squeeze: float, cx: float, cy: float, axis: str = "x") -> str | None:
-        """Condense about ``(cx, cy)`` along ``axis``; None at full width.
-
-        ``axis`` is the direction the bar's text runs in: "x" beside a
-        horizontal axis, "y" beside a vertical one, where the rows are
-        turned on their side with the bar.
-        """
-        if squeeze >= 1.0:
-            return None
-        sx, sy = (squeeze, 1.0) if axis == "x" else (1.0, squeeze)
-        return f"translate({cx:.4f} {cy:.4f}) scale({sx:.6f} {sy:.6f}) translate({-cx:.4f} {-cy:.4f})"
-
-    def _draw_duration_contents(
-        self,
-        config: CalendarConfig,
-        item: TimelineDuration,
-        bar_x: float,
-        bar_y: float,
-        bar_w: float,
-        bar_h: float,
-        _sr: StyleResult,
-    ) -> None:
-        """Fill a horizontal duration bar's three columns of two rows.
-
-        The same grid a callout box uses, with a third column: icon over
-        start date, name over notes, end date at the far end.  Nothing here
-        resizes the bar — its edges are its dates — so a bar too narrow for
-        all of that breaks its name over both rows of the middle column
-        (:py:meth:`_duration_cells`) and everything in the bar is condensed
-        by the one factor the tightest cell needs
-        (:py:meth:`_duration_squeeze`).
-        """
-        pad = _DURATION_DATE_PAD_X
-        inner_x = bar_x + pad
-        inner_y = bar_y
-        inner_w = max(1.0, bar_w - 2.0 * pad)
-        inner_h = max(1.0, bar_h)
-        columns = self._duration_cell_layout(config, inner_w)
-        col_x = tuple(inner_x + off for off, _w in columns)
-        col_w = tuple(w for _off, w in columns)
-        side_w = col_w[0]
-        row_h = inner_h / 2.0
-
-        if side_w < _DURATION_ICON_MIN_SIZE:
-            # Too narrow for columns at all: every cell would be narrower
-            # than the ink it carries, and a name condensed into one that
-            # small is a smear that names nothing.  The bar rect alone.
-            return
-
-        title_size, notes_size, date_size, _bar_h = self._duration_metrics(config)
-        size_for = {"name": title_size, "notes": notes_size, "date": date_size}
-        fonts = self._duration_text_fonts(config, _sr)
-        cells = self._duration_cells(config, item, fonts, title_size)
-        squeeze = self._duration_squeeze(cells, col_w, row_h, fonts, size_for)
-
-        for col, row, kind, text in cells:
-            cell_x, cell_w = col_x[col], col_w[col]
-            cell_y = inner_y + row * row_h
-            if cell_w <= 0.5 or not text:
-                continue
-            if kind == "icon":
-                cx, cy = cell_x + cell_w / 2.0, cell_y + row_h / 2.0
-                self._draw_duration_cell_icon(
-                    config,
-                    item,
-                    text,
-                    _sr,
-                    cx,
-                    cy,
-                    min(cell_w, row_h),
-                    fonts["text_color"],
-                    transform=self._squeeze_transform(squeeze, cx, cy),
-                )
-                continue
-            self._draw_duration_cell_text(
-                kind,
-                text,
-                fonts,
-                size_for[kind],
-                cell_x,
-                cell_y,
-                cell_w,
-                row_h,
-                col,
-                align=("start", "middle", "end")[col],
-                squeeze=squeeze,
-            )
-
-    def _draw_duration_cell_icon(
-        self,
-        config: CalendarConfig,
-        item: TimelineDuration,
-        icon_name: str,
-        _sr: StyleResult,
-        cx: float,
-        cy: float,
-        size: float,
-        text_color: str,
-        transform: str | None = None,
-    ) -> None:
-        """Draw a duration bar's event icon, centred in its cell.
-
-        ``transform`` carries the bar's shared condense factor, so the glyph
-        narrows with the text beside it instead of standing at full width in
-        a row of squeezed type.
-        """
-        if size < _DURATION_ICON_MIN_SIZE:
-            return
-        icon_name = _sr.icon if _sr.icon is not None else icon_name
-        color = _sr.icon_color or text_color
-        self._draw_icon_svg(
-            icon_name,
-            cx,
-            self._icon_baseline(cy, size),
-            size,
-            anchor="middle",
-            color=color,
-            fallback_name=config.theme_v3.icons.missing.name,
-            fallback_size=config.theme_v3.icons.missing.size,
-            fallback_color=color,
-            transform=transform,
-            css_class="ec-duration-icon",
-            box_token="box:duration",
-            box_ctx=self._event_ctx(item.event),
-        )
-
-    def _draw_duration_cell_text(
-        self,
-        kind: str,
-        text: str,
-        fonts: dict,
-        size: float,
-        cell_x: float,
-        cell_y: float,
-        cell_w: float,
-        cell_h: float,
-        col: int,
-        align: str,
-        transform: str | None = None,
-        squeeze: float = 1.0,
-    ) -> None:
-        """Draw one of a duration bar's text cells, condensed to fit it.
-
-        The side columns hang their dates off the bar's own ends — start
-        date flush against the start, end date against the end — and the
-        middle column centres the name and notes, so a row of bars reads as
-        a column of dates with the names between them.  ``align`` says which
-        edge of the cell to hang this one from; the two layouts disagree
-        about which that is, because a rotated line runs the other way.
-
-        ``squeeze`` is the bar's shared condense factor
-        (:py:meth:`_duration_squeeze`): a line is drawn at that fraction of
-        its natural width rather than merely capped at its own cell, so
-        every line in the bar narrows by the same amount.
-        """
-        font, color, opacity, css_class = self._duration_cell_style(kind, fonts, col)
-        font_path = self._safe_font_path(font)
-        fitted = self._cell_font_size(cell_h, font_path, size)
-        max_width = cell_w
-        if squeeze < 1.0:
-            measured = string_width(text, font_path, fitted)
-            if measured > 0:
-                max_width = measured * squeeze
-        x = {
-            "start": cell_x,
-            "end": cell_x + cell_w,
-        }.get(align, cell_x + cell_w / 2.0)
-        anchor = align if align in ("start", "end") else "middle"
-        self._draw_text(
-            x,
-            self._cell_baseline(cell_y, cell_h, font_path, fitted),
-            text,
-            font,
-            fitted,
-            fill=color,
-            fill_opacity=opacity,
-            anchor=anchor,
-            max_width=max_width,
-            transform=transform,
-            css_class=css_class,
-        )
-
-    def _draw_duration_contents_vertical(
-        self,
-        config: CalendarConfig,
-        item: TimelineDuration,
-        bar_x: float,
-        bar_y: float,
-        bar_thickness: float,
-        bar_h: float,
-        _sr: StyleResult,
-    ) -> None:
-        """:py:meth:`_draw_duration_contents` turned on its side.
-
-        The same three columns of two rows: the columns run along the axis
-        (start date at the top, end date at the bottom, name between) and
-        the rows across the bar's thickness.  Text is rotated to read
-        bottom→top with the bar; the icons stay upright, since an indicator
-        on its side reads as a different glyph.  A bar too short for its
-        text breaks the name across both rows and condenses everything by
-        the one shared factor, exactly as the horizontal layout does.
-        """
-        pad = _DURATION_DATE_PAD_X
-        inner_len = max(1.0, bar_h - 2.0 * pad)
-        columns = self._duration_cell_layout(config, inner_len)
-        # Along the axis, measured from the bar's top edge.
-        col_start = tuple(pad + off for off, _w in columns)
-        col_len = tuple(w for _off, w in columns)
-        side_w = col_len[0]
-        row_h = max(1.0, bar_thickness) / 2.0
-
-        if side_w < _DURATION_ICON_MIN_SIZE:
-            return
-
-        title_size, notes_size, date_size, _bar_h = self._duration_metrics(config)
-        size_for = {"name": title_size, "notes": notes_size, "date": date_size}
-        fonts = self._duration_text_fonts(config, _sr)
-        cells = self._duration_cells(config, item, fonts, title_size)
-        squeeze = self._duration_squeeze(cells, col_len, row_h, fonts, size_for)
-
-        cx = bar_x + bar_thickness / 2.0
-        cy = bar_y + bar_h / 2.0
-        rot = f"rotate(-90 {cx:.4f} {cy:.4f})"
-
-        for col, row, kind, text in cells:
-            length, along0 = col_len[col], bar_y + col_start[col]
-            if length <= 0.5 or not text:
-                continue
-            # rotate(-90) maps a pre-rotation +dx onto -dx in y, so a cell
-            # that starts `along0` down the bar is laid out that far to the
-            # right of the rotation centre, and its row offsets the other way.
-            row_center = bar_x + (row + 0.5) * row_h
-            if kind == "icon":
-                icon_cy = along0 + length / 2.0
-                self._draw_duration_cell_icon(
-                    config,
-                    item,
-                    text,
-                    _sr,
-                    row_center,
-                    icon_cy,
-                    min(length, row_h),
-                    fonts["text_color"],
-                    # The rows run down the page here, so the bar condenses
-                    # along y — the icon has to follow the text's axis, not
-                    # the screen's.
-                    transform=self._squeeze_transform(squeeze, row_center, icon_cy, axis="y"),
-                )
-                continue
-            # Pre-rotation x runs along the axis but backwards: rotate(-90)
-            # sends +x upward, so a cell's low-x edge is its *bottom*.  The
-            # start date therefore hangs from the high-x edge ("end") to sit
-            # flush against the bar's top, and the end date from the low one.
-            cell_pre_x = cx + (cy - (along0 + length))
-            cell_pre_y = cy - (cx - (row_center - row_h / 2.0))
-            self._draw_duration_cell_text(
-                kind,
-                text,
-                fonts,
-                size_for[kind],
-                cell_pre_x,
-                cell_pre_y,
-                length,
-                row_h,
-                col,
-                align=("end", "middle", "start")[col],
-                transform=rot,
-                squeeze=squeeze,
-            )
+        requested = bar_rows(config, "timeline")
+        notices = bar_exceptions(plan, content, requested)
+        repeated = repeated_number(plan, content, getattr(self, "_number_counts", {}))
+        record_bar_notices(self, item.event, [*notices, repeated] if repeated else notices)
 
     def _draw_timeline_marker(
         self,
@@ -2122,32 +1570,6 @@ class TimelineRenderer(BaseSVGRenderer):
         return BoxStyle(
             stroke=config.theme_v3.events.marker.stroke_color, stroke_width=config.theme_v3.events.marker.stroke_width
         )
-
-    def _duration_metrics(
-        self,
-        config: CalendarConfig,
-    ) -> tuple[float, float, float, float]:
-        """Return (title_size, notes_size, date_size, bar_height).
-
-        Consults ``text:event_name`` / ``text:event_notes`` / ``text:duration_date``
-        tokens first; falls back to legacy ``timeline_*_font_size`` (with the
-        same 0.85 / 0.82 scale-down factors that pre-migration code applied)
-        and finally to the page-scaled ``weekly_name_text_font_size``.
-        Token sizes are taken at face value — if a theme defines an explicit
-        size for the duration bar text, it's expected to be that size.
-        """
-        title_size = role_text(config, "event_name").size * 0.85
-        notes_size = role_text(config, "event_notes").size * 0.82
-        date_size = float(config.theme_v3.durations.dates.font_size or role_text(config, "duration_date").size)
-        if config.theme_v3.timeline.durations.box_height is not None:
-            bar_h = max(8.0, float(config.theme_v3.timeline.durations.box_height))
-            return title_size, notes_size, date_size, bar_h
-
-        top_pad = max(2.0, notes_size * 0.30)
-        line_gap = max(1.0, notes_size * 0.25)
-        bottom_pad = max(2.0, notes_size * 0.30)
-        bar_h = top_pad + title_size + line_gap + notes_size + bottom_pad
-        return title_size, notes_size, date_size, bar_h
 
     def _min_duration_offset(self, date_size: float, side: Side) -> float:
         """Minimum axis-to-bar clearance so what sits beside the axis stays legible.

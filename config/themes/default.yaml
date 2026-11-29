@@ -11,6 +11,12 @@ fonts:
   family: SofiaSansExtraCondensed-Regular
 
 text:
+  # Text on a duration bar takes black or white, whichever reads on the bar.
+  event_name: { size: 10, color: auto }
+  event_notes: { size: 9, color: auto }
+  duration_date: { color: auto }
+  duration_wbs: { color: auto }
+
   week_number:
     size: 14
     color: '#888888'
@@ -89,6 +95,10 @@ style_rules:
 # ── Durations, continuation and the page ────────────────────────────────────────
 durations:
   icon_size: 10.0
+  dates: { show_start: true, show_end: true }
+
+weekly:
+  bar_corner_radius: 2
 
 mini_calendar:
   show_adjacent: false
@@ -103,8 +113,6 @@ timeline:
     box_width: 115
     box_height: 18
     row_gap: 9
-  durations:
-    box_height: 14
 
 compact_plan: {}
 
@@ -114,7 +122,6 @@ blockplan:
   label_column_ratio: 0.05
   lane_label_align_h: end
   lane_split_ratio: 0.5
-  duration_bar_height: 18
   duration_row_gap: 5
 
 gantt:

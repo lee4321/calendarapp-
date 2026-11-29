@@ -201,7 +201,6 @@ class CalendarConfig:
     # Run details (theme `details:` section): the details document, icon
     # files and event CSV every visualization run writes into its folder.
     # Table columns use the gantt.columns schema (renderers/table_columns).
-    include_notes: bool = False
     include_week_numbers: bool = False
     include_day_names: bool = True
     include_header: bool = True
@@ -273,10 +272,6 @@ class CalendarConfig:
     # event callouts above the axis. Use this to push events away from tick
     # labels. Stacks on top of callout_offset_y / min-callout-offset.
     # Timeline box/date fields (not renamed — not event name/notes text)
-    # Share of a duration bar's width given to each of its two side columns
-    # (icon over start date, overflow mark over end date). None follows
-    # timeline_event_icon_column_ratio, so the two kinds of box line up
-    # without a theme saying so twice.
     # How point-event callouts are placed. "packed" lays them on a grid of
     # rows with each box's leading edge on its own start date; "labella"
     # keeps the force-solved placement that centres a box on its date.
@@ -353,8 +348,6 @@ class CalendarConfig:
     # Empty → no swimlanes: one unlabeled lane holds every item.
     # ── Blockplan text styling — kept survivors only (font_size + name fields).
     # Blockplan event/duration date & marker fields (not renamed)
-    # Space (pt) between duration bars in adjacent rows; bars shrink below
-    # duration_bar_height to keep it.  None = bars may fill 95% of the row.
 
     # ── Gantt ─────────────────────────────────────────────────────────────────
     # Task table on the left, timescale chart on the right.  Column layout is
@@ -381,11 +374,6 @@ class CalendarConfig:
     #   duration_icon_color, milestone_color, milestone_list_date_color,
     #   milestone_list_section_gap, continuation_section_gap, legend_area_ratio,
     #   background_color (compactplan inherits the page background).
-    # Each bar is three columns: start date | icon + name | end date.  The
-    # date columns are each duration_date_column_ratio of the bar's width and
-    # the icon and name are fitted to the middle one.  A color left None
-    # takes black or white, whichever reads against the bar.
-
     # ── Continuation icon ─────────────────────────────────────────────────────
     # The global continuation_icon_after / _color / _height fields drive the
     # compactplan continuation icon (the line only clips on its "after" end).

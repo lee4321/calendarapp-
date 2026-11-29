@@ -23,6 +23,7 @@ import drawsvg
 
 from config import role_styles
 from config.role_styles import role_text
+from renderers.duration_bar import shows_event_notes
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
 from renderers.timescale import (
@@ -381,7 +382,7 @@ class PITRenderer(BaseSVGRenderer):
         name_color, notes_color = name.color, notes.color
         pad_x = float(config.theme_v3.pit.label.padding_x)
         pad_y = float(config.theme_v3.pit.label.padding_y)
-        show_notes = bool(config.include_notes)
+        show_notes = shows_event_notes(config, "pit")
 
         # Date-label style
         date_color, date_font, date_size = date.color, date.font, date.size

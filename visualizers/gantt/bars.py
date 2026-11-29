@@ -108,6 +108,17 @@ def progress_width(bar: BarGeometry, percent_complete: float | None) -> float:
     return bar.width * fraction
 
 
+def page_progress_width(whole: BarGeometry, piece: BarGeometry, before: float, percent_complete: float | None) -> float:
+    """Length of the progress line along *piece*, one page's part of *whole*.
+
+    Progress is measured along the whole bar and each page shows what falls
+    on it, so the line runs unbroken from the start to the point reached.
+    *before* is the length of the bar on earlier pages; all three lengths
+    are at the page's day width.
+    """
+    return min(max(progress_width(whole, percent_complete) - before, 0.0), piece.width)
+
+
 def float_spans(
     event,
 ) -> list[tuple[str, str, str]]:

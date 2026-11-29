@@ -358,10 +358,10 @@ def test_pit_applies_content_filter_flags(tmp_path):
     assert drawn("filtered", filtered=True) == (2, 2)
 
 
-def test_pit_notes_rendered_when_include_notes(tmp_path):
-    """--includenotes (config.include_notes) draws notes inside the box."""
+def test_pit_notes_rendered_with_two_rows(tmp_path):
+    """``pit.bar_rows: 2`` draws notes inside the box."""
     config = _make_config(tmp_path)
-    config.include_notes = True
+    update_theme(config, pit={"bar_rows": 2})
     coords = PITLayout().calculate(config)
     PITRenderer().render(config, coords, _events_dicts(3), _DummyDB())
     svg = Path(config.outputfile).read_text(encoding="utf-8")
@@ -369,9 +369,8 @@ def test_pit_notes_rendered_when_include_notes(tmp_path):
 
 
 def test_pit_notes_absent_by_default(tmp_path):
-    """Notes are suppressed when include_notes is False (the default)."""
+    """One row, the default, leaves notes off."""
     config = _make_config(tmp_path)
-    assert config.include_notes is False
     coords = PITLayout().calculate(config)
     PITRenderer().render(config, coords, _events_dicts(3), _DummyDB())
     svg = Path(config.outputfile).read_text(encoding="utf-8")

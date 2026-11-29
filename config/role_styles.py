@@ -13,7 +13,7 @@ import dataclasses
 from typing import Any
 
 from config.styles import BoxStyle, IconStyle, LineStyle, TextStyle, ThemeStyles
-from config.theme_schema import BoxRole, IconRole, LineSpec, TextRole, Theme
+from config.theme_schema import AUTO_COLOR, BoxRole, IconRole, LineSpec, TextRole, TextRoles, Theme
 
 #: Role-table attribute of the theme for each token kind.
 _TABLES = {"text": "text", "box": "boxes", "icon": "icons", "line": "lines"}
@@ -23,11 +23,16 @@ def _text_size(role: TextRole, papersize: str) -> float:
     return float(role.size_by_paper.get(papersize, role.size))
 
 
-def text_style(theme: Theme, role: TextRole, papersize: str = "") -> TextStyle:
+def _off_bar_color(name: str, color: str) -> str:
+    """*color* as drawn anywhere but on a duration bar: ``auto`` is the role's built-in colour."""
+    return str(getattr(TextRoles(), name).color) if color == AUTO_COLOR else color
+
+
+def text_style(theme: Theme, role: TextRole, papersize: str = "", name: str = "") -> TextStyle:
     return TextStyle(
         font=role.font or theme.fonts.family,
         size=_text_size(role, papersize),
-        color=role.color,
+        color=_off_bar_color(name, role.color) if name else role.color,
         opacity=role.opacity,
         alignment=role.align,
     )
@@ -36,7 +41,7 @@ def text_style(theme: Theme, role: TextRole, papersize: str = "") -> TextStyle:
 def role_text(config: Any, name: str) -> TextStyle:
     """The resolved text role *name* of ``config.theme_v3`` (font, size for the paper, colour ...)."""
     theme = config.theme_v3
-    return text_style(theme, getattr(theme.text, name), config.papersize)
+    return text_style(theme, getattr(theme.text, name), config.papersize, name)
 
 
 def box_style(role: BoxRole) -> BoxStyle:
@@ -72,7 +77,7 @@ def theme_styles(theme: Theme, papersize: str = "") -> ThemeStyles:
     from config.element_catalog import load_catalog
     from config.styles import ElementBinding
 
-    text = {n: text_style(theme, r, papersize) for n, r in _roles(theme, "text").items()}
+    text = {n: text_style(theme, r, papersize, n) for n, r in _roles(theme, "text").items()}
     box = {n: box_style(r) for n, r in _roles(theme, "box").items()}
     line = {n: line_style(r) for n, r in _roles(theme, "line").items() if isinstance(r, LineSpec)}
     icon = {n: icon_style(r) for n, r in _roles(theme, "icon").items()}
@@ -104,7 +109,7 @@ def token(theme: Theme, name: str, papersize: str = "") -> dict[str, Any]:
         return {
             "font": role.font or theme.fonts.family,
             "size": _text_size(role, papersize),
-            "color": role.color,
+            "color": _off_bar_color(role_name, role.color),
             "opacity": role.opacity,
             "alignment": role.align,
         }
@@ -148,6 +153,7 @@ _TEXT_ROLE_KEYS = {
     "event_notes": ("event_notes", "duration_notes"),
     "event_date": ("event_date",),
     "duration_date": ("duration_start_date", "duration_end_date"),
+    "duration_wbs": ("duration_wbs",),
     "day_number": ("day_number",),
     "week_number": ("week_number",),
     "holiday_title": ("holiday_title",),

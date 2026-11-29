@@ -24,6 +24,7 @@ import arrow
 
 from config.config import CalendarConfig
 from config.role_styles import role_text
+from renderers.duration_bar import shows_event_notes
 from renderers.text_utils import string_width
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date
@@ -109,7 +110,7 @@ def _measured_text_width(
     )
     name_w += max(0.0, float(extra_name_width))
     notes_w = 0.0
-    if event.notes and config.include_notes:
+    if event.notes and shows_event_notes(config, "pit"):
         notes_w = (
             string_width(event.notes, notes_path, notes_size) if notes_path else len(event.notes) * notes_size * 0.5
         )
@@ -130,7 +131,7 @@ def _line_height_extent(config: CalendarConfig) -> float:
     """
     name_size = _name_size(config)
     notes_size = _notes_size(config)
-    has_notes = config.include_notes
+    has_notes = shows_event_notes(config, "pit")
     extent = name_size * 1.2 + 4.0
     if has_notes:
         extent += notes_size * 1.2

@@ -111,7 +111,7 @@ def test_gantt_options_are_listed():
     section = catalog_section()
     gantt_rows = [line for line in section.splitlines() if "`gantt`" in line]
     assert len(gantt_rows) > 20
-    for flag in ("--WBS", "--weekends", "--milestones", "--includenotes", "--theme"):
+    for flag in ("--WBS", "--weekends", "--milestones", "--theme"):
         assert any(line.startswith(f"| `{flag}`") for line in gantt_rows), flag
 
 

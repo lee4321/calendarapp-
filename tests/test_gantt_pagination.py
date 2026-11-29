@@ -240,3 +240,148 @@ def test_a_segment_longer_than_a_page_is_clipped_on_every_page_it_crosses():
             config.theme_v3.timescale.primary, Span(page_days, 0, 500), ctx, full_days=days, min_segment_width=0
         ).rows
         assert [c.label for c in row.cells] == ["2026"]  # the label is repeated on every page
+
+
+# ── What the details document says across pages ───────────────────────────
+
+
+def _paged(tmp_path, *events):
+    """Six months over several pages."""
+    output = str(tmp_path / "chart.svg")
+    renderer = render(list(events), start="20260105", end="20260626", outputfile=output, gantt_min_day_width=18.0)
+    assert renderer._extra_page_count > 0
+    return renderer
+
+
+def _reported(renderer, name):
+    return [e.kind for e in renderer.exceptions if e.task == name]
+
+
+def _continues(renderer, name):
+    note = renderer.details_record.find(name)
+    return note.continues_before, note.continues_after
+
+
+def test_a_page_break_is_not_reported_as_leaving_the_range(tmp_path):
+    renderer = _paged(tmp_path, task(Task_Name="Long", Start="20260105", End="20260626"))
+
+    assert len(renderer.of_class(renderer.rects, "ec-duration-bar")) == renderer._extra_page_count + 1
+    assert renderer.of_class(renderer.icons, "ec-continuation-icon"), "each page break keeps its arrows"
+    assert _reported(renderer, "Long") == []
+    assert _continues(renderer, "Long") == (False, False)
+
+
+def test_a_task_leaving_the_range_is_reported_once_per_end(tmp_path):
+    renderer = _paged(tmp_path, task(Task_Name="Wide", Start="20251201", End="20260731"))
+
+    assert sorted(_reported(renderer, "Wide")) == ["clipped_end", "clipped_start"]
+    assert _continues(renderer, "Wide") == (True, True)
+
+
+def test_a_task_is_not_reported_undrawn_for_the_pages_it_does_not_reach(tmp_path):
+    renderer = _paged(tmp_path, task(Task_Name="Early", Start="20260106", End="20260109"))
+
+    assert len(renderer.of_class(renderer.rects, "ec-duration-bar")) == 1
+    assert _reported(renderer, "Early") == []
+
+
+def test_a_hidden_task_is_reported_undrawn_once(tmp_path):
+    renderer = _paged(tmp_path, task(Task_Name="Weekend work", Start="20260207", End="20260208"))
+
+    assert _reported(renderer, "Weekend work") == ["undrawn"]
+
+
+def test_a_snapped_event_is_drawn_and_reported_once(tmp_path):
+    renderer = _paged(tmp_path, task(Task_Name="Saturday", Start="20260131", End="20260131"))
+
+    assert len(renderer.of_class(renderer.rects, "ec-duration-bar")) == 1
+    assert _reported(renderer, "Saturday") == ["snapped_event"]
+
+
+def test_a_weekend_event_between_two_pages_opens_the_second(tmp_path):
+    """May and June fill a page each; May 30 is the Saturday between them."""
+    renderer = render(
+        [task(Task_Name="Saturday", Start="20260530", End="20260530")],
+        start="20260501",
+        end="20260630",
+        outputfile=str(tmp_path / "chart.svg"),
+        gantt_min_day_width=18.0,
+        gantt_top_time_bands=[{"label": "Month", "unit": "month"}],
+        gantt_bottom_time_bands=[],
+    )
+
+    assert renderer._extra_page_count == 1
+    (bar,) = renderer.of_class(renderer.rects, "ec-duration-bar")
+    assert bar["x"] == pytest.approx(renderer.chart_x), "in June's first column"
+    assert _reported(renderer, "Saturday") == ["snapped_event"]
+
+
+# ── Marks and progress across a page break ────────────────────────────────
+
+
+def _may_and_june(tmp_path, *events):
+    """A page each: May's 21 working days, then June's 22."""
+    renderer = render(
+        list(events),
+        start="20260501",
+        end="20260630",
+        outputfile=str(tmp_path / "chart.svg"),
+        gantt_min_day_width=18.0,
+        gantt_top_time_bands=[{"label": "Month", "unit": "month"}],
+        gantt_bottom_time_bands=[],
+    )
+    assert renderer._extra_page_count == 1
+    return renderer
+
+
+def _milestones(renderer):
+    return renderer.of_class(renderer.icons, "ec-milestone-marker")
+
+
+def _deadlines(renderer):
+    glyph = renderer.config.theme_v3.gantt.marks.deadline
+    return [i for i in renderer.of_class(renderer.icons, "ec-event-icon") if i["icon"] == glyph]
+
+
+# May 16 falls inside May's page; May 30 falls between the two pages.
+@pytest.mark.parametrize(("saturday", "days", "column"), [("20260516", 21, 11), ("20260530", 22, 0)])
+def test_a_weekend_milestone_takes_the_next_working_day_on_either_page(tmp_path, saturday, days, column):
+    renderer = _may_and_june(tmp_path, task(Task_Name="Gate", Start=saturday, End=saturday, Milestone=1))
+
+    (mark,) = _milestones(renderer)
+    assert mark["x"] == pytest.approx(renderer.chart_x + (column + 0.5) * renderer.chart_w / days)
+
+
+@pytest.mark.parametrize(("saturday", "days", "column"), [("20260516", 21, 11), ("20260530", 22, 0)])
+def test_a_weekend_deadline_takes_the_next_working_day_on_either_page(tmp_path, saturday, days, column):
+    renderer = _may_and_june(tmp_path, task(Start="20260511", End="20260514", Deadline=saturday))
+
+    (mark,) = _deadlines(renderer)
+    assert mark["x"] == pytest.approx(renderer.chart_x + (column + 0.5) * renderer.chart_w / days)
+
+
+@pytest.mark.parametrize("day", ["20260425", "20260704"])
+def test_marks_outside_the_range_are_still_left_off(tmp_path, day):
+    renderer = _may_and_june(
+        tmp_path,
+        task(Task_Name="Gate", Start=day, End=day, Milestone=1),
+        task(Start="20260511", End="20260514", Deadline=day),
+    )
+
+    assert _milestones(renderer) == []
+    assert _deadlines(renderer) == []
+
+
+@pytest.mark.parametrize(
+    ("done", "working_days_per_page"),
+    [(0.25, [10.75]), (0.5, [21, 0.5]), (0.75, [21, 11.25]), (1.0, [21, 22])],
+)
+def test_progress_runs_along_the_whole_bar_across_pages(tmp_path, done, working_days_per_page):
+    renderer = _may_and_june(tmp_path, task(Start="20260501", End="20260630", Percent_Complete=done))
+
+    lines = renderer.of_class(renderer.lines, "ec-progress-line")
+    widths = [renderer.chart_w / 21, renderer.chart_w / 22]
+    assert [line["x2"] - line["x1"] for line in lines] == pytest.approx(
+        [days * width for days, width in zip(working_days_per_page, widths, strict=False)]
+    )
+    assert all(line["x1"] == pytest.approx(renderer.chart_x) for line in lines)
