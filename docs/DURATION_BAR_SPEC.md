@@ -218,7 +218,7 @@ bar. It is accepted in the four bar text styles, `durations.name_color`,
 `durations.dates.color` and style rules aimed only at those text styles. Where
 one of those styles draws text that is not on a bar, `auto` means the style's
 built-in color. Other text styles reject it. The default theme sets `auto` for
-notes, dates and WBS.
+all four.
 
 Each bar text zone takes its color, with its font, size and opacity, from its
 text style: `text.event_name`, `text.event_notes`, `text.duration_wbs` and

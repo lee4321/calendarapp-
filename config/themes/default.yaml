@@ -11,7 +11,8 @@ fonts:
   family: SofiaSansExtraCondensed-Regular
 
 text:
-  # The small print on a duration bar takes black or white, whichever reads on the bar.
+  # Text on a duration bar takes black or white, whichever reads on the bar.
+  event_name: { size: 10, color: auto }
   event_notes: { size: 9, color: auto }
   duration_date: { color: auto }
   duration_wbs: { color: auto }

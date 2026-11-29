@@ -274,9 +274,9 @@ def test_auto_is_refused_for_text_that_is_never_on_a_bar(sections):
         load_theme(_theme(**sections))
 
 
-def test_the_default_theme_makes_the_small_bar_print_auto_without_resizing_it():
+def test_the_default_theme_makes_bar_text_auto_without_resizing_it():
     text = load_theme("default").text
-    for name in ("event_notes", "duration_date", "duration_wbs"):
+    for name in ("event_name", "event_notes", "duration_date", "duration_wbs"):
         role, built_in = getattr(text, name), getattr(TextRoles(), name)
         assert (role.color, role.size, role.opacity) == ("auto", built_in.size, built_in.opacity)
 
