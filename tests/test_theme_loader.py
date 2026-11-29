@@ -262,7 +262,6 @@ class TestSchema:
             schema.Candybar,
             schema.Timeline,
             schema.TimelineEvents,
-            schema.TimelineDurations,
             schema.Pit,
             schema.PitLabel,
             schema.CompactPlan,

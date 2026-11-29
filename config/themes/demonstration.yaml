@@ -1710,13 +1710,6 @@ timeline:
     inner_pad: 2.0
     # [a number]
     icon_column_ratio: 0.15
-  durations:
-    # [a number (may be left unset)]
-    box_width: 120
-    # [a number (may be left unset)]
-    box_height: 14
-    # [a number (may be left unset)]
-    icon_column_ratio: 0.15
 pit:
   # Overrides ``durations.bar_rows`` in this view; unset follows it.
   # [one of: 1 | 2 (may be left unset)]

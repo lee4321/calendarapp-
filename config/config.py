@@ -273,10 +273,6 @@ class CalendarConfig:
     # event callouts above the axis. Use this to push events away from tick
     # labels. Stacks on top of callout_offset_y / min-callout-offset.
     # Timeline box/date fields (not renamed — not event name/notes text)
-    # Share of a duration bar's width given to each of its two side columns
-    # (icon over start date, overflow mark over end date). None follows
-    # timeline_event_icon_column_ratio, so the two kinds of box line up
-    # without a theme saying so twice.
     # How point-event callouts are placed. "packed" lays them on a grid of
     # rows with each box's leading edge on its own start date; "labella"
     # keeps the force-solved placement that centres a box on its date.

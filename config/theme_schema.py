@@ -961,13 +961,6 @@ class TimelineEvents:
 
 
 @dataclass
-class TimelineDurations:
-    box_width: float | None = None
-    box_height: float | None = None
-    icon_column_ratio: float | None = None
-
-
-@dataclass
 class Timeline:
     #: Overrides ``durations.bar_rows`` in this view; unset follows it.
     bar_rows: BarRows | None = None
@@ -981,7 +974,6 @@ class Timeline:
     duration_lane_gap_y: float = 8.0
     labella: Labella = field(default_factory=Labella)
     events: TimelineEvents = field(default_factory=TimelineEvents)
-    durations: TimelineDurations = field(default_factory=TimelineDurations)
 
 
 @dataclass

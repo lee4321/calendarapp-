@@ -1,7 +1,7 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phases 1–3 are built. Blockplan draws the standard bar;
-the other views do not yet.
+Status: **approved**. Phases 1–4 are built. Blockplan and timeline draw the
+standard bar; the other views do not yet.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -227,8 +227,11 @@ with the bar is below 3:1. A style rule's icon color is used as given. The
 
 Review each during its view's phase. Remove those the shared bar
 makes meaningless, since themes may not carry dead keys:
-`compact_plan.duration_line_width`, `compact_plan.duration_date_column_ratio`,
-`gantt.bar_height` and `timeline.durations.icon_column_ratio`.
+`compact_plan.duration_line_width`, `compact_plan.duration_date_column_ratio` and
+`gantt.bar_height`.
+
+Phase 4 retired the whole `timeline.durations` block (`box_width`, `box_height`
+and `icon_column_ratio`).
 
 `blockplan.duration_bar_height` was retired in phase 3: a bar's height comes from
 its text sizes and row count. A theme that still sets it is rejected.
@@ -285,6 +288,18 @@ step and vertical bars to `output/durationbar_sheet/sheet.svg`.
 - `duration_row_gap` is the least space between stacked bars.
 - Row packing reserves the room an icon takes when it reaches past a short bar.
 - Bar rows come from `bar_rows`; `--includenotes` affects only single-day events.
+
+## Timeline
+
+- Bars take `boxes.duration` for their fill opacity and outline, like every
+  standard bar. `line:duration_bar` now styles only the connector lines.
+- Bar dates follow `durations.dates` (format and the show switches);
+  `events.date.format` still formats callouts and holiday marks.
+- Lanes stack outward from the axis. Each takes the theme's rows while it fits on
+  the page, and one row otherwise. A lane that still does not fit is not drawn:
+  its connector ends in the missing icon, as before.
+- Lane packing reserves the room an icon takes when it reaches past a short bar.
+- Bar rows come from `bar_rows`; `--includenotes` affects only callouts.
 
 ## 11. Plan
 

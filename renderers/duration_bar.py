@@ -457,6 +457,15 @@ def bar_exceptions(plan: BarPlan, content: BarContent, requested_rows: int) -> l
     return notices
 
 
+def record_bar_notices(renderer: BaseSVGRenderer, event: Event, notices: list[tuple[str, str]]) -> None:
+    """Report what *event*'s bar could not show to the run details."""
+    record = renderer._details
+    if record is None:
+        return
+    for kind, detail in notices:
+        record.add_exception(kind, event.task_name or "", str(event.start)[:8], detail=detail, event=event)
+
+
 def repeated_number(plan: BarPlan, content: BarContent, numbers: Mapping[str, int]) -> tuple[str, str] | None:
     """A notice when *plan* identifies its bar only by a number several durations carry.
 

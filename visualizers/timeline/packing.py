@@ -169,8 +169,7 @@ def _marker_allowance(config: CalendarConfig) -> float:
     The leader for an unplaced box stops short by this much so the glyph the
     renderer centres there lands inside the drawable area instead of half
     over its edge.  The packer is what decides where a leader stops, so it
-    is what has to know something sits at the end of it — the same reason
-    ``_duration_row_extent`` lives beside the bar layout.
+    is what has to know something sits at the end of it.
     """
     size = config.theme_v3.icons.missing.size or config.theme_v3.icons.event.size or 8.0
     return max(8.0, float(size)) / 2.0

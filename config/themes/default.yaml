@@ -104,8 +104,6 @@ timeline:
     box_width: 115
     box_height: 18
     row_gap: 9
-  durations:
-    box_height: 14
 
 compact_plan: {}
 

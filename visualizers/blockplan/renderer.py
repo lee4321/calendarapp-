@@ -48,6 +48,7 @@ from renderers.duration_bar import (
     bar_rows,
     draw_duration_bar,
     plan_bar,
+    record_bar_notices,
     repeated_number,
 )
 from renderers.svg_base import BaseSVGRenderer
@@ -987,7 +988,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
 
             rows_fit = rows_for_height(requested, room(row_h), appearance.style) if row < capacity else 0
             if not rows_fit:
-                self._note_bar_notices(event, [(KIND_BAR_NO_ROOM, "its lane has no height left for another row")])
+                record_bar_notices(self, event, [(KIND_BAR_NO_ROOM, "its lane has no height left for another row")])
                 continue
 
             continues_before = ev_start < start
@@ -1009,15 +1010,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
 
             notices = bar_exceptions(plan, content, requested)
             repeated = repeated_number(plan, content, getattr(self, "_number_counts", {}))
-            self._note_bar_notices(event, [*notices, repeated] if repeated else notices)
-
-    def _note_bar_notices(self, event: Event, notices: list[tuple[str, str]]) -> None:
-        """Report what *event*'s bar could not show to the run details."""
-        record = self._details
-        if record is None:
-            return
-        for kind, detail in notices:
-            record.add_exception(kind, event.task_name or "", str(event.start)[:8], detail=detail, event=event)
+            record_bar_notices(self, event, [*notices, repeated] if repeated else notices)
 
     def _draw_lane_events(
         self,
