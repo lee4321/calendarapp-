@@ -203,6 +203,7 @@ class GanttRenderer(BaseSVGRenderer):
 
         self._log_hidden_holidays(config, start, end, days, db)
         self._note_visible_days(day.strftime("%Y%m%d") for day in days)
+        self._chart_days = days
 
         pages = self._plan_pages(config, coordinates, rows, days)
         self._build_link_graph(config, rows, pages)
@@ -785,15 +786,34 @@ class GanttRenderer(BaseSVGRenderer):
         row_h: float,
         style: StyleResult,
     ) -> RowAnchor | None:
-        """Duration bar (or single-day rectangle) plus float, progress and icons."""
-        geometry = bar_geometry(axis, start, end)
+        """Duration bar (or single-day rectangle) plus float, progress and icons.
+
+        The arrows mark where the bar leaves this page; the details document
+        hears only what is true of the whole chart, and hears it once.
+        """
+        # The same bar on an axis of every page's days.
+        chart = Span(self._chart_days, axis.left_of(0), axis.left_of(0) + axis.day_width * len(self._chart_days))
+        whole = bar_geometry(chart, start, end)
+        on_first_page = axis.first == chart.first
+        if not whole.visible:
+            # Every horizontal page repeats the row; report it from one.
+            if on_first_page:
+                self._note(
+                    KIND_UNDRAWN,
+                    event.task_name,
+                    event.start,
+                    "every day of the span is hidden",
+                )
+            return None
+
+        shown_start, shown_end = start, end
+        if start == end and whole.snapped:
+            # Placed by the day it moved to, which may open the next page.
+            index = chart.index_at_or_after(start)
+            if index is not None:
+                shown_start = shown_end = chart.days[index]
+        geometry = bar_geometry(axis, shown_start, shown_end)
         if not geometry.visible:
-            self._note(
-                KIND_UNDRAWN,
-                event.task_name,
-                event.start,
-                "every day of the span is hidden",
-            )
             return None
 
         fill = self._bar_fill(config, event, style)
@@ -828,19 +848,19 @@ class GanttRenderer(BaseSVGRenderer):
         self._note_mark("bar", fill)
         self._draw_progress(config, event, geometry, bar_y, bar_h, style)
         self._draw_continuations(config, geometry, bar_y, bar_h)
-        if note is not None and (geometry.clipped_start or geometry.clipped_end):
-            note.continues_before = note.continues_before or geometry.clipped_start
-            note.continues_after = note.continues_after or geometry.clipped_end
+        if note is not None and (whole.clipped_start or whole.clipped_end):
+            note.continues_before = whole.clipped_start
+            note.continues_after = whole.clipped_end
             note.mark_drawn(DRAWN_PARTIAL)
 
-        if geometry.clipped_start:
+        if whole.clipped_start and on_first_page:
             self._note(
                 KIND_CLIPPED_START,
                 event.task_name,
                 event.start,
                 f"starts {event.start}, before the range",
             )
-        if geometry.clipped_end:
+        if whole.clipped_end and axis.last == chart.last:
             self._note(
                 KIND_CLIPPED_END,
                 event.task_name,
@@ -848,7 +868,7 @@ class GanttRenderer(BaseSVGRenderer):
                 f"ends {event.end}, after the range",
             )
 
-        if start == end and geometry.snapped:
+        if start == end and whole.snapped:
             # A single-day event whose own day is not on the axis was
             # moved forward; mark it and report it (answer 22).
             self._draw_icon_svg(
