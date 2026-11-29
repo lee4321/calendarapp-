@@ -384,6 +384,9 @@ class BaseSVGRenderer(ABC):
         if not font_path:
             return
 
+        if fill == "auto":
+            # A style rule's bar-only colour reaching text that is on no bar.
+            fill = "black"
         combined_transform = transform
         if max_width is not None and max_width > 0:
             measured = string_width(text, font_path, font_size)

@@ -26,7 +26,18 @@ from typing import TYPE_CHECKING, Any, Literal, Union, get_args, get_origin
 import yaml
 
 from config import theme_schema as schema
-from config.theme_schema import SELECTOR_KEYS, THEME_VERSION, BoxRole, IconRole, LineSpec, StyleRule, TextRole, Theme
+from config.theme_schema import (
+    AUTO_COLOR,
+    BAR_TEXT_ROLES,
+    SELECTOR_KEYS,
+    THEME_VERSION,
+    BoxRole,
+    IconRole,
+    LineSpec,
+    StyleRule,
+    TextRole,
+    Theme,
+)
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -310,22 +321,20 @@ def _check_rule(rule: StyleRule, where: str) -> None:
 
 # ─── Duration bars ───────────────────────────────────────────────────────────
 
-#: Text roles a duration bar draws.
-_BAR_TEXT_ROLES = ("event_name", "event_notes", "duration_date", "duration_wbs")
-
 
 def _check_duration_bars(theme: Theme) -> None:
-    """Hold bar text to the legible minimum."""
+    """Hold bar text to the legible minimum, and keep ``auto`` colours to bar text."""
+    _check_auto_colors(theme)
     from shared.duration_bar import MIN_SIZE
 
     sizes: list[tuple[str, float]] = []
-    for name in _BAR_TEXT_ROLES:
+    for name in BAR_TEXT_ROLES:
         role = getattr(theme.text, name)
         sizes.append((f"text.{name}.size", role.size))
         sizes.extend((f"text.{name}.size_by_paper.{paper}", size) for paper, size in role.size_by_paper.items())
     if theme.durations.dates.font_size is not None:
         sizes.append(("durations.dates.font_size", theme.durations.dates.font_size))
-    targets = {f"text:{name}" for name in _BAR_TEXT_ROLES}
+    targets = {f"text:{name}" for name in BAR_TEXT_ROLES}
     for i, rule in enumerate(theme.style_rules):
         applied = {rule.apply_to} if isinstance(rule.apply_to, str) else set(rule.apply_to)
         size = rule.style.get("size")
@@ -334,6 +343,22 @@ def _check_duration_bars(theme: Theme) -> None:
     for where, size in sizes:
         if size < MIN_SIZE:
             raise ThemeError(f"theme key '{where}' is {size:g}pt; duration bar text must be at least {MIN_SIZE:g}pt")
+
+
+def _check_auto_colors(theme: Theme) -> None:
+    """Only the text a duration bar draws has a bar to take ``auto`` from."""
+    roles = ", ".join(f"text.{name}" for name in BAR_TEXT_ROLES)
+    for field_ in dataclasses.fields(schema.TextRoles):
+        if field_.name not in BAR_TEXT_ROLES and getattr(theme.text, field_.name).color == AUTO_COLOR:
+            raise ThemeError(f"theme key 'text.{field_.name}.color' cannot be 'auto'; only {roles} can")
+    targets = {f"text:{name}" for name in BAR_TEXT_ROLES}
+    for i, rule in enumerate(theme.style_rules):
+        applied = {rule.apply_to} if isinstance(rule.apply_to, str) else set(rule.apply_to)
+        if rule.style.get("color") == AUTO_COLOR and applied - targets:
+            raise ThemeError(
+                f"theme key 'style_rules[{i}].style.color' is 'auto', which only a rule applied to "
+                f"{', '.join(sorted(targets))} can use"
+            )
 
 
 def _check_details_columns(theme: Theme) -> None:

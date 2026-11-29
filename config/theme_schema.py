@@ -35,6 +35,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+#: A bar text colour meaning black or white, whichever reads better on the bar.
+AUTO_COLOR = "auto"
+
+#: Text roles a duration bar draws, the only ones that may be ``auto``.
+BAR_TEXT_ROLES = ("event_name", "event_notes", "duration_date", "duration_wbs")
+
 #: The only theme version this program reads.
 THEME_VERSION = "3.0"
 
@@ -101,6 +107,9 @@ class TextRole:
 
     font: str | None = font_field()
     size: float = 8.0
+    #: A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    #: ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white,
+    #: whichever reads better; anywhere else, the role's built-in colour.
     color: str = "#333333"
     opacity: float = 1.0
     align: Align = "start"
@@ -654,9 +663,7 @@ class Durations:
     stroke_dasharray: str | None = None
     #: Draw the duration's icon at all (timeline, blockplan).
     show_icons: bool = True
-    #: Ink of a duration bar's name, over ``text.event_name.color``.  Unset, the standard
-    #: bar uses that text style (compactplan, until it draws the standard bar, picks black
-    #: or white for contrast).
+    #: Ink of a duration bar's name, over ``text.event_name.color``; unset uses that text style.
     name_color: str | None = None
     #: Leading WBS segments that share one colour; 0 = colour by the event's own colour / priority.
     wbs_group_depth: int = 2
@@ -1001,9 +1008,7 @@ class Pit:
 class CompactPlan:
     #: Overrides ``durations.bar_rows`` in this view; unset follows it.
     bar_rows: BarRows | None = None
-    duration_line_width: float = 5.0
-    #: Share of a bar's width each date column takes.
-    duration_date_column_ratio: float = 0.04
+    #: Least distance from one row of duration bars to the next; taller bars take what they need.
     lane_spacing: float = 6.0
     milestone_flag_width: float = 7.0
     milestone_flag_height: float = 9.0

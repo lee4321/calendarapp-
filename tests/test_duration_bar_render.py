@@ -10,7 +10,9 @@ import pytest
 from band_helpers import update_theme
 
 from config.config import ICON_SETS, CalendarConfig
+from config.role_styles import role_text
 from config.theme_loader import ThemeError, load_theme
+from config.theme_schema import TextRoles
 from renderers import details_record as dr
 from renderers.duration_bar import (
     bar_appearance,
@@ -22,9 +24,10 @@ from renderers.duration_bar import (
     zone_widths,
 )
 from renderers.svg_base import BaseSVGRenderer
+from shared.color_utils import color_to_rgb
 from shared.data_models import Event
 from shared.duration_bar import Level, Zone
-from shared.rule_engine import StyleEngine, StyleResult
+from shared.rule_engine import StyleEngine, StyleResult, TextStyle
 
 _ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>'
 _ICONS = ("flame", "darksquare-04", "arrow-left", "arrow-right", "arrow-up", "arrow-down")
@@ -228,6 +231,56 @@ def test_duration_colour_keys_override_the_name_and_date_roles_only():
     assert inks[Zone.NOTES].color == "silver"
 
 
+@pytest.mark.parametrize(("fill", "ink"), [("#14301f", "white"), ("seagreen", "black"), ("lightyellow", "black")])
+def test_auto_text_takes_whichever_of_black_or_white_reads_on_the_bar(fill, ink):
+    config = _config(
+        boxes={"duration": {"fill_opacity": 1.0}},
+        text={name: {"color": "auto"} for name in ("event_name", "event_notes", "duration_date", "duration_wbs")},
+    )
+    inks = bar_appearance(config, None, fill).inks
+    assert {inks[z].color for z in inks} == {ink}
+
+
+def test_auto_works_through_the_duration_colour_keys_and_style_rules():
+    config = _config(durations={"name_color": "auto"}, boxes={"duration": {"fill_opacity": 1.0}})
+    assert bar_appearance(config, None, "black").inks[Zone.NAME].color == "white"
+    rule = StyleResult(text={"duration_wbs": TextStyle(font_color="auto")}, fill_color="black", fill_opacity=1.0)
+    assert bar_appearance(config, rule, "white").inks[Zone.WBS].color == "white"
+
+
+def test_off_the_bar_an_auto_role_keeps_its_built_in_colour():
+    config = _config(text={"event_notes": {"color": "auto"}})
+    assert role_text(config, "event_notes").color == TextRoles().event_notes.color
+    renderer = _Recorder(config)
+    renderer._populate_tokens(config)
+    assert config.get_text_style("ec-event-notes").color == TextRoles().event_notes.color
+
+
+def test_a_stray_auto_off_a_bar_draws_black():
+    renderer = _Recorder(_config())
+    renderer._draw_text(10, 10, "Day event", "Roboto-Regular", 8, fill="auto")
+    assert "auto" not in renderer.drawing.as_svg()
+
+
+@pytest.mark.parametrize(
+    "sections",
+    [
+        {"text": {"heading": {"color": "auto"}}},
+        {"style_rules": [{"name": "r", "apply_to": "text:day_number", "select": {}, "style": {"color": "auto"}}]},
+    ],
+)
+def test_auto_is_refused_for_text_that_is_never_on_a_bar(sections):
+    with pytest.raises(ThemeError, match="auto"):
+        load_theme(_theme(**sections))
+
+
+def test_the_default_theme_makes_the_small_bar_print_auto_without_resizing_it():
+    text = load_theme("default").text
+    for name in ("event_notes", "duration_date", "duration_wbs"):
+        role, built_in = getattr(text, name), getattr(TextRoles(), name)
+        assert (role.color, role.size, role.opacity) == ("auto", built_in.size, built_in.opacity)
+
+
 def test_the_default_theme_shows_both_bar_dates():
     dates = load_theme("default").durations.dates
     assert (dates.show_start, dates.show_end) == (True, True)
@@ -283,6 +336,21 @@ def test_nothing_is_drawn_behind_the_icon_but_the_bar():
     renderer, _plan, _content, _look = _draw(config, w=90.0)
     assert [r.get("css_class") for r in renderer.rects] == ["ec-duration-bar"]
     assert renderer.drawing.as_svg().count("<rect") == 1
+
+
+@pytest.mark.parametrize("name", ["seagreen", "lightskyblue", "rebeccapurple", "GoldenRod", "#abc"])
+def test_any_css_colour_can_be_judged_for_contrast(name):
+    assert color_to_rgb(name) is not None
+
+
+@pytest.mark.parametrize("name", [None, "", "none", "transparent", "no-such-colour"])
+def test_colours_that_paint_nothing_known_are_unjudged(name):
+    assert color_to_rgb(name) is None
+
+
+def test_a_dark_named_fill_recolours_marks_that_would_vanish():
+    config = _config(boxes={"duration": {"fill_opacity": 1.0}}, continuation={"icon_color": "navy"})
+    assert bar_appearance(config, None, "darkslategray").arrow_color == "white"
 
 
 def test_notes_use_their_own_text_role():

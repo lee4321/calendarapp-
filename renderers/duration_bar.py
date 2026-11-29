@@ -27,6 +27,7 @@ import arrow
 
 from config.config import get_font_path, resolve_continuation_icon
 from config.role_styles import role_text
+from config.theme_schema import AUTO_COLOR
 from renderers.details_record import (
     KIND_BAR_NO_FIT,
     KIND_CONTENT_DROPPED,
@@ -39,7 +40,7 @@ from renderers.details_record import (
     KIND_ROW_FALLBACK,
 )
 from renderers.text_utils import string_width, text_center_baseline
-from shared.color_utils import color_to_rgb, contrast_color, contrast_ratio
+from shared.color_utils import color_to_rgb, contrast_ratio
 from shared.date_utils import format_arrow_date
 from shared.duration_bar import (
     BarContent,
@@ -130,10 +131,16 @@ def _on_white(fill: str, opacity: float) -> str:
     return "#" + "".join(f"{round(channel * opacity + 255 * (1.0 - opacity)):02x}" for channel in rgb)
 
 
+def _readable_on(surface: str) -> str:
+    """Black or white, whichever contrasts more with *surface*; black when it is unknown."""
+    black, white = contrast_ratio("black", surface), contrast_ratio("white", surface)
+    return "white" if black is not None and white is not None and white > black else "black"
+
+
 def _visible_mark(color: str, surface: str) -> str:
     """*color*, or black or white when it would be hard to see on *surface*."""
     ratio = contrast_ratio(color, surface)
-    return color if ratio is None or ratio >= _MIN_MARK_CONTRAST else contrast_color(surface)
+    return color if ratio is None or ratio >= _MIN_MARK_CONTRAST else _readable_on(surface)
 
 
 def bar_appearance(config: CalendarConfig, rule: StyleResult | None, fill: str) -> BarAppearance:
@@ -148,6 +155,8 @@ def bar_appearance(config: CalendarConfig, rule: StyleResult | None, fill: str) 
     Each text zone takes its font, size, colour and opacity from its text
     role.  ``durations.name_color`` and ``durations.dates.color`` override the
     role's colour for the name and the dates, and a style rule overrides both.
+    Wherever the colour comes from, ``auto`` is black or white, whichever
+    reads better on this bar.
     """
     rule = rule or StyleResult()
     theme = config.theme_v3
@@ -176,8 +185,15 @@ def bar_appearance(config: CalendarConfig, rule: StyleResult | None, fill: str) 
         if zone in (Zone.START_DATE, Zone.END_DATE) and durations.dates.font_size is not None:
             size = durations.dates.font_size
         font, size, color, opacity = rule.text_override(
-            rule_key, font=text.font, font_size=size, color=over_role.get(zone) or text.color, opacity=text.opacity
+            rule_key,
+            font=text.font,
+            font_size=size,
+            # The role's own colour, still ``auto`` if that is what it says.
+            color=over_role.get(zone) or getattr(theme.text, role_name).color,
+            opacity=text.opacity,
         )
+        if color == AUTO_COLOR:
+            color = _readable_on(surface)
         inks[zone] = Ink(str(font), float(size or text.size), str(color), float(opacity or 0.0), css_class)
 
     icon_size = theme.icons.duration.size

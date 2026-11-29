@@ -9,23 +9,35 @@ recorded as the chart draws it and written to the run's details document
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import arrow
 import drawsvg
 
 from config import role_styles
 from config.config import get_font_path, resolve_continuation_icon
+from renderers.duration_bar import (
+    BarAppearance,
+    bar_appearance,
+    bar_content,
+    bar_exceptions,
+    bar_rows,
+    draw_duration_bar,
+    plan_bar,
+    record_bar_notices,
+    repeated_number,
+)
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
-from renderers.text_utils import fit_lines, shrinktext, string_width, text_center_baseline
+from renderers.text_utils import string_width
 from renderers.timescale import ScaleContext, draw_cells, draw_vfills, draw_vlines, plan_rows
 from renderers.today_line import draw_today
-from shared.color_utils import contrast_color, resolve_icon_on_bar
 from shared.data_models import Event
-from shared.date_utils import format_arrow_date, visible_days
+from shared.date_utils import visible_days
+from shared.duration_bar import bar_height
 from shared.item_order import sort_events
 from shared.palettes import event_colors
 from shared.rule_engine import StyleEngine, StyleResult
@@ -42,14 +54,8 @@ _MILESTONE_PENNANT_RATIO = 0.7
 _MILESTONE_ICON_GAP = 0.5
 _MILESTONE_ICON_HEADER_CLEARANCE = 1.0
 
-# Clear space between the ink of two adjacent duration rows.
+# Least clear space between two adjacent duration rows.
 _DURATION_ROW_GAP = 1.5
-
-# A bar's text: the clear space between its start icon and name, and the
-# smallest a date or name may shrink to fit its column before the name is
-# cut short (a date that still does not fit is left out).
-_BAR_ICON_GAP = 1.5
-_BAR_MIN_FONT_SIZE = 3.0
 
 # Clear space between the top of the activity band and the lowest
 # milestone pennant, so labels never land on a duration bar.
@@ -74,7 +80,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class _PlacedDuration:
-    """A duration line positioned on a rendering row."""
+    """A duration bar positioned on a rendering row: centred on ``row_y``, ``height`` deep."""
 
     event: Event
     color: str
@@ -85,6 +91,22 @@ class _PlacedDuration:
     starts_early: bool = False  # True when the event begins before the timeline start date
     icon_name: str | None = None  # icon drawn at the start (left) of the line
     style: StyleResult | None = None
+    appearance: BarAppearance | None = None
+    rows: int = 1
+    height: float = 0.0
+
+    @property
+    def top(self) -> float:
+        return self.row_y - self.height / 2.0
+
+    @property
+    def bottom(self) -> float:
+        return self.row_y + self.height / 2.0
+
+    @property
+    def look(self) -> BarAppearance:
+        assert self.appearance is not None, "a placed bar always has an appearance"
+        return self.appearance
 
 
 # ---------------------------------------------------------------------------
@@ -136,8 +158,6 @@ class CompactPlanRenderer(BaseSVGRenderer):
         # topmost duration line or milestone.
         header_gap = float(config.theme_v3.compact_plan.header_bottom_y or 0.0)
 
-        line_w = float(config.theme_v3.compact_plan.duration_line_width)
-
         # ------------------------------------------------------------------
         # PHASE 1 — Place duration rows.
         # Axis is fixed at the vertical centre of the content area so that
@@ -171,17 +191,17 @@ class CompactPlanRenderer(BaseSVGRenderer):
         # stack above that.
         ms_stem_base = float(config.theme_v3.compact_plan.milestone_flag_height)
         if placed:
-            band_top_offset = axis_y - (min(p.row_y for p in placed) - line_w / 2.0)
-            ms_stem_base = max(ms_stem_base, band_top_offset + _MILESTONE_BAND_CLEARANCE)
+            band_top_offset = axis_y - min(p.top for p in placed)
+            ms_stem_base = max(ms_stem_base, band_top_offset + _MILESTONE_BAND_CLEARANCE + self._milestone_drop(config))
 
         # ------------------------------------------------------------------
         # PHASE 2 — Compute actual content bounds from placed rows and flags.
-        # Duration lines are centred on row_y; milestone stems reach up from
+        # Duration bars are centred on row_y; milestone stems reach up from
         # the axis by ms_stem_base plus their label lane.
         # ------------------------------------------------------------------
         if placed:
-            min_content_y = min(p.row_y for p in placed) - line_w / 2.0
-            max_content_y = max(p.row_y for p in placed) + line_w / 2.0
+            min_content_y = min(p.top for p in placed)
+            max_content_y = max(p.bottom for p in placed)
         else:
             min_content_y = axis_y
             max_content_y = axis_y
@@ -223,38 +243,21 @@ class CompactPlanRenderer(BaseSVGRenderer):
             draw_line(self, theme.lines.axis, (area_x, axis_y), (area_x + area_w, axis_y), css_class="ec-axis-line")
         draw_today(self, theme, frame, bands_y + bands_h, chart_bottom)
 
-        # Duration lines
-        for p in placed:
-            self._draw_line(
-                p.x1,
-                p.row_y,
-                p.x2,
-                p.row_y,
-                **self._bar_stroke(p, config),
-                css_class="ec-duration-bar",
+        # Milestone stems go down first, so bars and what is on them cover them.
+        for m in milestones:
+            self._draw_milestone_stem_for(
+                m, span, axis_y, config, label_lane=milestone_lanes.get(id(m), 0), stem_base_h=ms_stem_base
             )
-            self._note_bar(p)
 
-        # Bar content — three columns per bar: start date | icon + name | end date.
-        dur_icon_h = self._duration_icon_height(config)
+        # Duration bars
+        self._number_counts = Counter(e.number_icon for e in evt_objects if e.number_icon)
+        requested = bar_rows(config, "compact_plan")
         for p in placed:
-            with self._event_scope(p.event):
-                self._draw_bar_content(p, dur_icon_h, config)
+            self._draw_bar(p, requested, config)
 
-        # Continuation icons — at the clamped ends of any duration line whose
-        # event runs past the timeline: an "after" arrow ending at its right
-        # edge, a "before" arrow starting at its left.
         show_continuation = bool(config.theme_v3.continuation.show)
         has_continuations = any(p.continues for p in placed)
         has_early_starts = any(p.starts_early for p in placed)
-        if show_continuation:
-            for p in placed:
-                bar_h = float(self._bar_stroke(p, config)["stroke_width"])
-                with self._event_scope(p.event):
-                    if p.continues:
-                        self._draw_continuation_icon(config, p.x2, p.row_y, p.color, max_size=bar_h)
-                    if p.starts_early:
-                        self._draw_continuation_icon(config, p.x1, p.row_y, p.color, max_size=bar_h, before=True)
 
         # Milestones
         for m in milestones:
@@ -315,12 +318,12 @@ class CompactPlanRenderer(BaseSVGRenderer):
             source = "event color"
         else:
             source = "group palette"
-        note.assigned_color = p.color
+        note.assigned_color = p.look.box["fill"]
         note.color_source = source
         note.continues_before = note.continues_before or p.starts_early
         note.continues_after = note.continues_after or p.continues
         with self._event_scope(p.event):
-            self._note_mark("bar", p.color)
+            self._note_mark("bar", p.look.box["fill"])
         if p.starts_early or p.continues:
             note.mark_drawn(DRAWN_PARTIAL)
 
@@ -373,20 +376,22 @@ class CompactPlanRenderer(BaseSVGRenderer):
         config: CalendarConfig,
         axis_y: float,
     ) -> list[_PlacedDuration]:
-        timeline_x_end, px_per_day = span.along1, span.day_width
-        axis_padding = float(config.theme_v3.timescale.axis.padding)
-        line_w = float(config.theme_v3.compact_plan.duration_line_width)
+        """Pack bars into rows, alternating above and below the axis.
 
-        # Rows must clear whatever is actually drawn on them.  The configured
-        # spacing is a request, not a licence to overlap.  A bar's start icon
-        # and text are capped at its height, so the bar is a row's ink.
-        lane_spacing = max(float(config.theme_v3.compact_plan.lane_spacing), line_w + _DURATION_ROW_GAP)
+        A bar takes the first row it fits without overlapping, then each row
+        is stacked outward by its tallest bar (:meth:`_stack_rows`).  A bar
+        shorter than its icon also keeps the icon's room clear.
+        """
+        timeline_x_end, px_per_day = span.along1, span.day_width
+        rows = bar_rows(config, "compact_plan")
+        icon_size = bar_appearance(config, None, "white").style.icon_size
 
         # Sort by item_placement_order for deterministic placement.
         sorted_durations = sort_events(durations, config.theme_v3.events.item_placement_order)
 
         # row_occupancy[i] = list of (x1, x2) intervals already placed in row i
         row_occupancy: list[list[tuple[float, float]]] = []
+        row_indexes: list[int] = []
 
         placed: list[_PlacedDuration] = []
         first_day = span.first
@@ -415,47 +420,65 @@ class CompactPlanRenderer(BaseSVGRenderer):
                 (_sr.icon if _sr is not None and _sr.icon is not None else evt.icon) or ""
             ).strip() or None
 
-            # Find the first row that (a) has no x-overlap with this event, and
-            # (b) whose y-position is at least line_w away from every other row
-            # that DOES have x-overlapping events.  Without (b), same-side rows
-            # that are only lane_spacing apart in y can visually overlap when
-            # lane_spacing < line_w, or when antialiasing blurs the gap.
-            target_row = None
-            for row_idx, occupied in enumerate(row_occupancy):
-                if self._overlaps(x1, x2, occupied):
-                    continue
-                candidate_y = self._row_y(row_idx, axis_y, axis_padding, lane_spacing)
-                visually_clear = all(
-                    abs(candidate_y - self._row_y(ri, axis_y, axis_padding, lane_spacing)) >= line_w
-                    for ri, occ in enumerate(row_occupancy)
-                    if ri != row_idx and self._overlaps(x1, x2, occ)
-                )
-                if visually_clear:
-                    target_row = row_idx
-                    break
-            if target_row is None:
+            overhang = max(0.0, (icon_size - (x2 - x1)) / 2.0)
+            reach = (x1 - overhang, x2 + overhang)
+            target_row = next(
+                (i for i, occupied in enumerate(row_occupancy) if not self._overlaps(*reach, occupied)),
+                len(row_occupancy),
+            )
+            if target_row == len(row_occupancy):
                 row_occupancy.append([])
-                target_row = len(row_occupancy) - 1
+            row_occupancy[target_row].append(reach)
 
-            row_occupancy[target_row].append((x1, x2))
-
-            # Row Y: even rows above axis, odd rows below
-            row_y = self._row_y(target_row, axis_y, axis_padding, lane_spacing)
+            appearance = bar_appearance(config, _sr, color)
+            row_indexes.append(target_row)
             placed.append(
                 _PlacedDuration(
                     event=evt,
                     color=color,
                     x1=x1,
                     x2=x2,
-                    row_y=row_y,
+                    row_y=axis_y,
                     continues=continues,
                     starts_early=starts_early,
                     icon_name=icon_name,
                     style=_sr,
+                    appearance=appearance,
+                    rows=rows,
+                    height=bar_height(rows, appearance.style),
                 )
             )
 
-        return placed
+        return self._stack_rows(placed, row_indexes, config, axis_y)
+
+    @staticmethod
+    def _stack_rows(
+        placed: list[_PlacedDuration],
+        row_indexes: list[int],
+        config: CalendarConfig,
+        axis_y: float,
+    ) -> list[_PlacedDuration]:
+        """Set each bar's ``row_y``: even rows stack up from the axis, odd rows down.
+
+        ``timescale.axis.padding`` separates the axis from the nearest bars.
+        From one row to the next on a side is the row's tallest bar plus a
+        small gap, or ``compact_plan.lane_spacing`` when that is more.  The
+        chart is sized to its content, so rows are never too tall to fit.
+        """
+        heights: dict[int, float] = {}
+        for p, row in zip(placed, row_indexes, strict=True):
+            heights[row] = max(heights.get(row, 0.0), p.height)
+        spacing = float(config.theme_v3.compact_plan.lane_spacing)
+        offsets: dict[int, float] = {}
+        edges = [float(config.theme_v3.timescale.axis.padding)] * 2
+        for row in sorted(heights):
+            side = row % 2
+            offsets[row] = edges[side] + heights[row] / 2.0
+            edges[side] += max(spacing, heights[row] + _DURATION_ROW_GAP)
+        return [
+            replace(p, row_y=axis_y + (offsets[row] if row % 2 else -offsets[row]))
+            for p, row in zip(placed, row_indexes, strict=True)
+        ]
 
     # ------------------------------------------------------------------
     # Milestone drawing
@@ -571,10 +594,9 @@ class CompactPlanRenderer(BaseSVGRenderer):
         label_y = axis_y - stem_h + pennant_h / 2.0
 
         # An icon takes the pennant's place at the stem tip, on the label's
-        # baseline; the stem stays, so the icon is still planted on its date.
+        # baseline; the stem (drawn under the bars) keeps it planted on its date.
         icon_name = self._milestone_icon_name(evt, _sr, config)
         if icon_name:
-            self._draw_milestone_stem(x, axis_y, stem_h, color)
             self._draw_icon_svg(
                 icon_name,
                 x + _MILESTONE_ICON_GAP,
@@ -627,6 +649,41 @@ class CompactPlanRenderer(BaseSVGRenderer):
                 css_class="ec-event-name",
             )
 
+    def _draw_milestone_stem_for(
+        self,
+        evt: Event,
+        span: Span,
+        axis_y: float,
+        config: CalendarConfig,
+        *,
+        label_lane: int,
+        stem_base_h: float,
+    ) -> None:
+        """The stem of *evt*'s milestone, from the axis to its marker."""
+        start_d = self._parse_date(evt.start)
+        if start_d is None:
+            return
+        color, _rule = self._milestone_style(evt, config)
+        with self._event_scope(evt):
+            self._draw_milestone_stem(
+                self._milestone_x(start_d, span),
+                axis_y,
+                self._milestone_flag_height(config, label_lane, stem_base_h),
+                color,
+            )
+
+    @classmethod
+    def _milestone_drop(cls, config: CalendarConfig) -> float:
+        """How far below its stem's tip a milestone's pennant, icon and label reach.
+
+        The label's baseline is half a pennant below the tip; its descenders
+        take about a quarter of its size more, an icon a fifth of its own.
+        """
+        pennant_h = float(config.theme_v3.compact_plan.milestone_flag_height) * _MILESTONE_PENNANT_RATIO
+        descent = 0.25 * float(config.theme_v3.text.event_name.size or 8.0)
+        below_baseline = max(descent, 0.2 * cls._milestone_icon_size(config))
+        return max(pennant_h, pennant_h / 2.0 + below_baseline)
+
     @staticmethod
     def _milestone_label_step(config: CalendarConfig) -> float:
         """Vertical distance between milestone label lanes (one text line)."""
@@ -669,14 +726,13 @@ class CompactPlanRenderer(BaseSVGRenderer):
         pennant_h: float | None = None,
     ) -> None:
         """
-        Draw a flag-on-stem milestone marker matching the reference SVG design.
+        Draw the pennant of a flag milestone marker, at the tip of its stem.
 
         ``flag_h`` is the stem length; ``pennant_h`` sizes the pennant and
         defaults to a fixed share of it.  Staggered labels pass the two
         separately so a taller stem does not also inflate the pennant.
         """
         stem_top = axis_y - flag_h
-        self._draw_milestone_stem(x, axis_y, flag_h, color)
 
         # Pennant: a parallelogram/trapezoid to the right of stem tip
         if pennant_h is None:
@@ -705,229 +761,22 @@ class CompactPlanRenderer(BaseSVGRenderer):
     # key page is painted exactly as the bar it stands for.
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _bar_stroke(p: _PlacedDuration, config: CalendarConfig) -> dict[str, Any]:
-        """A duration bar's stroke: style-rule overrides over the theme's."""
-        rule = p.style or StyleResult()
-        theme = config.get_line_style("ec-duration-bar")
-        return {
-            "stroke": rule.stroke_color if rule.stroke_color is not None else p.color,
-            "stroke_width": (
-                rule.stroke_width
-                if rule.stroke_width is not None
-                else float(config.theme_v3.compact_plan.duration_line_width)
-            ),
-            "stroke_dasharray": (
-                rule.stroke_dasharray if rule.stroke_dasharray is not None else (theme.dasharray or None)
-            ),
-            "stroke_opacity": (rule.stroke_opacity if rule.stroke_opacity is not None else theme.opacity),
-        }
-
-    @staticmethod
-    def _duration_icon_height(config: CalendarConfig) -> float:
-        """Size of a bar's start icon.
-
-        Theme-declared `icon:duration size:` overrides the per-visualizer
-        default; falls back to the shared duration_icon_size when absent.
-        """
-        style = config.get_icon_style("ec-duration-icon")
-        return float(style.size if style.size is not None else config.theme_v3.durations.icon_size)
-
-    def _draw_start_icon(
-        self,
-        p: _PlacedDuration,
-        x: float,
-        center_y: float,
-        size: float,
-        config: CalendarConfig,
-    ) -> None:
-        """Draw a bar's start icon from *x*, centred on *center_y*."""
-        if not p.icon_name:
-            return
-        rule = p.style or StyleResult()
-        # Contrast-swap when the configured icon color matches the bar
-        # color, otherwise the glyph paints invisibly against its own bar
-        # (the user-reported navy-on-navy case).
-        color = resolve_icon_on_bar(
-            style_override=rule.icon_color,
-            configured=str(config.get_icon_style("ec-duration-icon").color or "").strip(),
-            bar_color=p.color,
+    def _draw_bar(self, p: _PlacedDuration, requested_rows: int, config: CalendarConfig) -> None:
+        """Draw one placed bar as the standard duration bar and report what it could not show."""
+        content = bar_content(
+            config,
+            p.event,
+            continues_before=p.starts_early,
+            continues_after=p.continues,
+            icon=p.icon_name or "",
+            number_icon=p.event.number_icon,
         )
-        self._draw_icon_svg(
-            rule.icon if rule.icon is not None else p.icon_name,
-            x,
-            self._icon_baseline(center_y, size),
-            size,
-            anchor="start",
-            color=color,
-            css_class="ec-duration-icon",
-            box_token="box:duration",
-            box_ctx=self._event_ctx(p.event),
-        )
-
-    @staticmethod
-    def _bar_columns(p: _PlacedDuration, config: CalendarConfig) -> tuple[float, float, float, float]:
-        """A bar's column edges: ``(x1, middle start, middle end, x2)``.
-
-        The start and end date columns are each
-        ``compactplan_duration_date_column_ratio`` of the bar's width, and the
-        middle column, holding the icon and name, takes the rest.  With start
-        dates off there is no start column, so the icon sits at the bar's left
-        edge (after the before arrow, when it has one).
-        """
-        ratio = min(max(float(config.theme_v3.compact_plan.duration_date_column_ratio), 0.0), 0.5)
-        date_w = (p.x2 - p.x1) * ratio
-        if config.theme_v3.durations.dates.show_start:
-            mid_x1 = p.x1 + date_w
-        elif p.starts_early and config.theme_v3.continuation.show:
-            bar_h = float(CompactPlanRenderer._bar_stroke(p, config)["stroke_width"])
-            mid_x1 = p.x1 + min(CompactPlanRenderer._continuation_icon_style(config, before=True)[1], bar_h)
-        else:
-            mid_x1 = p.x1
-        return p.x1, mid_x1, p.x2 - date_w, p.x2
-
-    def _draw_bar_content(self, p: _PlacedDuration, icon_h: float, config: CalendarConfig) -> None:
-        """Fill a bar's three columns, each centred on the bar's centre line.
-
-        Dates and name are sized to the bar's height, then shrunk to fit
-        their column; a name that still does not fit is cut short, a date
-        is left out.  A continuing bar's arrow takes the end of the end
-        column, so its date fits beside it.
-        """
-        from renderers.details_record import KIND_DATE_OMITTED, KIND_NAME_TRUNCATED
-
-        x1, mid_x1, mid_x2, x2 = self._bar_columns(p, config)
-        stroke = self._bar_stroke(p, config)
-        bar_h = float(stroke["stroke_width"])
-        font_name = self._resolve_font(config.theme_v3.text.event_name.font, config)
-        font_size = min(float(config.theme_v3.text.event_name.size or 8.0), bar_h)
-        try:
-            font_path = get_font_path(font_name)
-        except KeyError:
-            font_path = ""
-
-        def draw_date(value: str, left: float, right: float) -> None:
-            day = self._parse_date(value)
-            if day is None or not font_path:
-                return
-            label = format_arrow_date(arrow.get(day), str(config.theme_v3.durations.dates.format))
-            color = config.theme_v3.durations.dates.color or contrast_color(stroke["stroke"])
-            status = self._draw_fitted_text(
-                label,
-                left,
-                right,
-                p.row_y,
-                font_name,
-                font_path,
-                font_size,
-                color,
-                "ec-duration-date",
-                truncate=False,
-                opacity=config.get_text_style("ec-duration-date").opacity,
-            )
-            if status == "omitted":
-                self._note_exception(
-                    KIND_DATE_OMITTED,
-                    p.event.task_name or "",
-                    str(value)[:8],
-                    detail=f"{label} did not fit its bar",
-                    event=p.event,
-                )
-
-        if config.theme_v3.durations.dates.show_start:
-            start_left = x1
-            if p.starts_early and config.theme_v3.continuation.show:
-                start_left += min(self._continuation_icon_style(config, before=True)[1], bar_h)
-            draw_date(p.event.start, start_left, mid_x1)
-        if config.theme_v3.durations.dates.show_end:
-            end_right = x2
-            if p.continues and config.theme_v3.continuation.show:
-                end_right -= min(self._continuation_icon_style(config)[1], bar_h)
-            draw_date(p.event.end, mid_x2, end_right)
-
-        text_x = mid_x1
-        icon_size = min(icon_h, bar_h, mid_x2 - mid_x1)
-        if p.icon_name and icon_size > 0:
-            self._draw_start_icon(p, mid_x1, p.row_y, icon_size, config)
-            text_x += icon_size + _BAR_ICON_GAP
-        if font_path:
-            color = config.theme_v3.durations.name_color or contrast_color(stroke["stroke"])
-            status = self._draw_fitted_text(
-                (p.event.task_name or "").strip(),
-                text_x,
-                mid_x2,
-                p.row_y,
-                font_name,
-                font_path,
-                font_size,
-                color,
-                "ec-event-name",
-                truncate=True,
-                opacity=config.get_text_style("ec-event-name").opacity,
-            )
-            if status != "drawn" and (p.event.task_name or "").strip():
-                self._note_exception(
-                    KIND_NAME_TRUNCATED,
-                    p.event.task_name or "",
-                    str(p.event.start)[:8],
-                    detail="shortened to fit its bar" if status == "truncated" else "no room on its bar",
-                    event=p.event,
-                )
-
-    def _draw_fitted_text(
-        self,
-        text: str,
-        left: float,
-        right: float,
-        center_y: float,
-        font_name: str,
-        font_path: str,
-        font_size: float,
-        color: str,
-        css_class: str,
-        *,
-        truncate: bool,
-        opacity: float = 1.0,
-    ) -> str:
-        """Draw *text* between *left* and *right*, centred on *center_y*.
-
-        The text shrinks toward :data:`_BAR_MIN_FONT_SIZE` to fit; past that
-        it is cut short with an ellipsis when *truncate* (a name, drawn from
-        *left*), else not drawn (a date, centred in its column).
-
-        Returns ``"drawn"``, ``"truncated"`` or ``"omitted"``, so the caller
-        can report what the bar could not show.
-        """
-        width = right - left
-        if not text or width <= 0:
-            return "omitted"
-        size = shrinktext(text, width, font_path, font_size, min_fontsize=_BAR_MIN_FONT_SIZE)
-
-        def measure(s: str) -> float:
-            return string_width(s, font_path, size)
-
-        shortened = False
-        if measure(text) > width:
-            if not truncate:
-                return "omitted"
-            lines = fit_lines(text, width, 1, measure)
-            text = lines[0] if lines else ""
-            if not text or measure(text) > width:
-                return "omitted"
-            shortened = True
-        x, anchor = (left, "start") if truncate else ((left + right) / 2.0, "middle")
-        self._draw_text(
-            x,
-            text_center_baseline(center_y, font_path, size),
-            text,
-            font_name,
-            size,
-            fill=color,
-            fill_opacity=opacity,
-            anchor=anchor,
-            css_class=css_class,
-        )
-        return "truncated" if shortened else "drawn"
+        plan = plan_bar(config, content, p.look, p.x2 - p.x1, p.rows)
+        self._note_bar(p)
+        draw_duration_bar(self, config, plan, p.look, p.x1, p.top, p.x2 - p.x1, p.height, event=p.event)
+        notices = bar_exceptions(plan, content, requested_rows)
+        repeated = repeated_number(plan, content, getattr(self, "_number_counts", {}))
+        record_bar_notices(self, p.event, [*notices, repeated] if repeated else notices)
 
     @staticmethod
     def _continuation_icon_style(config: CalendarConfig, *, before: bool = False) -> tuple[str, float, str]:
@@ -951,41 +800,6 @@ class CompactPlanRenderer(BaseSVGRenderer):
         size = float(style.size if style.size is not None else (config.theme_v3.continuation.icon_height or 8.0))
         color = (style.color or config.theme_v3.continuation.icon_color or "").strip()
         return name, size, color
-
-    def _draw_continuation_icon(
-        self,
-        config: CalendarConfig,
-        x: float,
-        center_y: float,
-        bar_color: str | None,
-        max_size: float | None = None,
-        *,
-        before: bool = False,
-    ) -> None:
-        """Draw a continuation icon centred on *center_y*: the "after" arrow
-        ending at *x*, or the *before* arrow starting at it.
-
-        On a bar it contrast-swaps against *bar_color* like the start
-        icons do; standing alone (``bar_color`` None) it takes the
-        configured color, else the legend text's.
-        """
-        name, size, configured = self._continuation_icon_style(config, before=before)
-        if max_size is not None:
-            size = min(size, max_size)
-        if bar_color is None:
-            color = configured or str(config.get_text_style("ec-legend-text").color)
-        else:
-            color = resolve_icon_on_bar(style_override=None, configured=configured, bar_color=bar_color)
-        self._draw_icon_svg(
-            name,
-            x,
-            self._icon_baseline(center_y, size),
-            size,
-            anchor="start" if before else "end",
-            color=color,
-            css_class="ec-continuation-icon",
-            details_role="continuation_before" if before else "continuation_after",
-        )
 
     def _milestone_style(self, evt: Event, config: CalendarConfig) -> tuple[str, StyleResult]:
         """A milestone's marker color, and the style rules it matched."""
@@ -1028,15 +842,10 @@ class CompactPlanRenderer(BaseSVGRenderer):
         content_bottom: float,
         axis_y: float,
     ) -> float:
-        """Lowest ink the chart drew: its bars and the axis.
-
-        A bar's icons and text are capped at its height, so nothing on
-        the bottom row reaches past the bar's own edge.
-        """
+        """Lowest ink the chart drew: its bars and the axis."""
         bottom = content_bottom
         if placed:
-            half = float(config.theme_v3.compact_plan.duration_line_width) / 2.0
-            bottom = max(bottom, max(p.row_y for p in placed) + half)
+            bottom = max(bottom, max(p.bottom for p in placed))
         if config.theme_v3.timescale.axis.show:
             bottom = max(bottom, axis_y + float(config.theme_v3.lines.axis.width) / 2.0)
         return bottom
@@ -1061,8 +870,12 @@ class CompactPlanRenderer(BaseSVGRenderer):
 
     @staticmethod
     def _overlaps(x1: float, x2: float, occupied: list[tuple[float, float]]) -> bool:
-        """Return True if interval [x1, x2) overlaps any interval in occupied."""
-        return any(x1 < ox2 and x2 > ox1 for ox1, ox2 in occupied)
+        """Return True if interval [x1, x2) overlaps any interval in occupied.
+
+        Intervals that meet do not overlap, whatever floating point makes of
+        the shared edge of two back-to-back bars.
+        """
+        return any(x1 < ox2 - 1e-6 and x2 > ox1 + 1e-6 for ox1, ox2 in occupied)
 
     @staticmethod
     def _row_y(row_idx: int, axis_y: float, axis_padding: float, lane_spacing: float) -> float:

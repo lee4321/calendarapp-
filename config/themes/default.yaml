@@ -11,6 +11,11 @@ fonts:
   family: SofiaSansExtraCondensed-Regular
 
 text:
+  # The small print on a duration bar takes black or white, whichever reads on the bar.
+  event_notes: { size: 9, color: auto }
+  duration_date: { color: auto }
+  duration_wbs: { color: auto }
+
   week_number:
     size: 14
     color: '#888888'

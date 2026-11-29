@@ -375,11 +375,6 @@ class CalendarConfig:
     #   duration_icon_color, milestone_color, milestone_list_date_color,
     #   milestone_list_section_gap, continuation_section_gap, legend_area_ratio,
     #   background_color (compactplan inherits the page background).
-    # Each bar is three columns: start date | icon + name | end date.  The
-    # date columns are each duration_date_column_ratio of the bar's width and
-    # the icon and name are fitted to the middle one.  A color left None
-    # takes black or white, whichever reads against the bar.
-
     # ── Continuation icon ─────────────────────────────────────────────────────
     # The global continuation_icon_after / _color / _height fields drive the
     # compactplan continuation icon (the line only clips on its "after" end).

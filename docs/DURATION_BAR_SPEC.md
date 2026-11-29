@@ -1,7 +1,7 @@
 # Standard duration bar: specification and plan
 
-Status: **approved**. Phases 1–4 are built. Blockplan and timeline draw the
-standard bar; the other views do not yet.
+Status: **approved**. Phases 1–5 are built. Blockplan, timeline and compactplan
+draw the standard bar; weekly and gantt do not yet.
 
 Sources: `durationbars.png` (variants; its proportions are not to scale),
 `DurationBarZones.xlsx` (zones), and the review answers. Where they differ, the
@@ -213,6 +213,13 @@ layouts.
 Color: style rules come first. Without a match, the current group colors and WBS
 grouping still apply.
 
+A bar text color may be `auto`: black or white, whichever contrasts more with the
+bar. It is accepted in the four bar text styles, `durations.name_color`,
+`durations.dates.color` and style rules aimed only at those text styles. Where
+one of those styles draws text that is not on a bar, `auto` means the style's
+built-in color. Other text styles reject it. The default theme sets `auto` for
+notes, dates and WBS.
+
 Each bar text zone takes its color, with its font, size and opacity, from its
 text style: `text.event_name`, `text.event_notes`, `text.duration_wbs` and
 `text.duration_date`. `durations.name_color` and `durations.dates.color`
@@ -227,8 +234,10 @@ with the bar is below 3:1. A style rule's icon color is used as given. The
 
 Review each during its view's phase. Remove those the shared bar
 makes meaningless, since themes may not carry dead keys:
-`compact_plan.duration_line_width`, `compact_plan.duration_date_column_ratio` and
 `gantt.bar_height`.
+
+Phase 5 retired `compact_plan.duration_line_width` and
+`compact_plan.duration_date_column_ratio`.
 
 Phase 4 retired the whole `timeline.durations` block (`box_width`, `box_height`
 and `icon_column_ratio`).
@@ -300,6 +309,24 @@ step and vertical bars to `output/durationbar_sheet/sheet.svg`.
   its connector ends in the missing icon, as before.
 - Lane packing reserves the room an icon takes when it reaches past a short bar.
 - Bar rows come from `bar_rows`; `--includenotes` affects only callouts.
+
+## Compactplan
+
+- Bars are boxes, no longer thick lines. A style rule's `fill` colors a bar and
+  its `stroke` the outline.
+- Rows alternate above and below the axis. `timescale.axis.padding` is the gap
+  from the axis to the nearest bar's edge.
+- From one row to the next is the row's tallest bar plus 1.5pt, or
+  `compact_plan.lane_spacing` when that is more.
+- The chart is sized to its content, so rows have no height limit and every bar
+  takes the theme's row count.
+- Back-to-back bars share a row. Row packing reserves the room an icon takes when
+  it reaches past a short bar.
+- Milestone stems are drawn under the bars. Pennants, icons and labels are drawn
+  above them, and stems are long enough that a label's descenders clear the top
+  row.
+- The key's bar swatches in the details document are unchanged; its continuation
+  symbols still come from `continuation`.
 
 ## 11. Plan
 

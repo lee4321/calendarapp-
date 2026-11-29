@@ -39,6 +39,9 @@ text:
     font: null
     # [a number]
     size: 10
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: grey
     # [a number]
@@ -53,6 +56,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: navy
     # [a number]
@@ -67,6 +73,9 @@ text:
     font: null
     # [a number]
     size: 7
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: darkgrey
     # [a number]
@@ -81,6 +90,9 @@ text:
     font: null
     # [a number]
     size: 7
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: grey
     # [a number]
@@ -95,6 +107,9 @@ text:
     font: null
     # [a number]
     size: 7
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: grey
     # [a number]
@@ -109,6 +124,9 @@ text:
     font: null
     # [a number]
     size: 6
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: grey
     # [a number]
@@ -123,6 +141,9 @@ text:
     font: null
     # [a number]
     size: 18
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: navy
     # [a number]
@@ -137,6 +158,9 @@ text:
     font: null
     # [a number]
     size: 18
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: navy
     # [a number]
@@ -151,6 +175,9 @@ text:
     font: null
     # [a number]
     size: 9
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#888888'
     # [a number]
@@ -165,6 +192,9 @@ text:
     font: null
     # [a number]
     size: 7
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: black
     # [a number]
@@ -179,6 +209,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: black
     # [a number]
@@ -193,6 +226,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#666666'
     # [a number]
@@ -207,6 +243,9 @@ text:
     font: null
     # [a number]
     size: 10
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#333333'
     # [a number]
@@ -221,6 +260,9 @@ text:
     font: null
     # [a number]
     size: 9
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#666666'
     # [a number]
@@ -235,6 +277,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#666666'
     # [a number]
@@ -249,6 +294,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#666666'
     # [a number]
@@ -264,6 +312,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#666666'
     # [a number]
@@ -278,6 +329,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#333333'
     # [a number]
@@ -292,6 +346,9 @@ text:
     font: null
     # [a number]
     size: 8
+    # A CSS colour.  The text a duration bar draws (``event_name``, ``event_notes``,
+    # ``duration_date``, ``duration_wbs``) may be ``auto``: on a bar, black or white, whichever reads
+    # better; anywhere else, the role's built-in colour.
     # [text]
     color: '#FF4444'
     # [a number]
@@ -1420,8 +1477,7 @@ durations:
   # Draw the duration's icon at all (timeline, blockplan).
   # [true | false]
   show_icons: true
-  # Ink of a duration bar's name, over ``text.event_name.color``.  Unset, the standard bar uses that
-  # text style (compactplan, until it draws the standard bar, picks black or white for contrast).
+  # Ink of a duration bar's name, over ``text.event_name.color``; unset uses that text style.
   # [text (may be left unset)]
   name_color: black
   # Leading WBS segments that share one colour; 0 = colour by the event's own colour / priority.
@@ -1747,11 +1803,7 @@ compact_plan:
   # Overrides ``durations.bar_rows`` in this view; unset follows it.
   # [one of: 1 | 2 (may be left unset)]
   bar_rows: null
-  # [a number]
-  duration_line_width: 5.0
-  # Share of a bar's width each date column takes.
-  # [a number]
-  duration_date_column_ratio: 0.04
+  # Least distance from one row of duration bars to the next; taller bars take what they need.
   # [a number]
   lane_spacing: 6.0
   # [a number]

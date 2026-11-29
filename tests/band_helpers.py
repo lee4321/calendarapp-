@@ -210,8 +210,6 @@ _THEME_FIELDS: dict[str, tuple[str, ...]] = {
     "include_details_csv": ("details", "csv", "enable"),
     "details_csv_columns": ("details", "csv", "columns"),
     "details_csv_render_columns": ("details", "csv", "render_columns"),
-    "compactplan_duration_line_width": ("compact_plan", "duration_line_width"),
-    "compactplan_duration_date_column_ratio": ("compact_plan", "duration_date_column_ratio"),
     "compactplan_lane_spacing": ("compact_plan", "lane_spacing"),
     "compactplan_milestone_flag_width": ("compact_plan", "milestone_flag_width"),
     "compactplan_milestone_flag_height": ("compact_plan", "milestone_flag_height"),
