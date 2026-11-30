@@ -435,6 +435,21 @@ icons; an icon it had no corner for is listed under **Exceptions**.
 | `squircles` | Outlined squircle (rounded-square) badges with white fill |
 | `darksquircles` | Solid dark-filled squircle badges |
 
+These sets are named exactly as shown, including capitals. The same names work for `durations.number_duration_icons`.
+
+| Set name | Style | Numbers |
+|---|---|---|
+| `Sans`, `Serif-Narrow` | Plain numbers, no enclosure | `Sans` 1–149, `Serif-Narrow` 1–150 |
+| `Sans-Italic`, `Sans-Compressed`, `Sans-Oval` | Italic, compressed and oval sans numbers | 1–59, 1–50, 1–50 |
+| `Sans-Circle`, `Sans-Square`, `Sans-Squircle` | Sans numbers in outlined badges | 1–100 |
+| `Sans-Filled-Circle`, `Sans-Filled-Square`, `Sans-Filled-Squircle` | Sans numbers in filled badges | 1–100 |
+| `Serif-Circle`, `Serif-Square`, `Serif-Squircle` | Serif numbers in outlined badges | 1–100 |
+| `Serif-Filled-Circle`, `Serif-Filled-Square`, `Serif-Filled-Squircle` | Serif numbers in filled badges | 1–100 |
+| `Serif-Narrow-Circle`, `Serif-Narrow-Square` | Narrow serif numbers in outlined badges | 1–150 |
+| `Serif-Narrow-Filled-Circle` | White narrow serif numbers on a filled circle | 1–150 |
+| `Script-Circle`, `Script-Square`, `Script-Squircle` | Same artwork as `circles`, `squares`, `squircles` | 1–100 |
+| `Script-Filled-Circle`, `Script-Filled-Square`, `Script-Filled-Squircle` | Same artwork as `darkcircles`, `darksquare`, `darksquircles` | 1–100 |
+
 **Layout auto-scaling:** The grid always fits all requested rows within the available content area. When the width-derived square-cell size would cause the bottom rows to overflow the page (common in landscape orientation with many rows), the cell height is reduced to fit — cells become slightly shorter than wide but remain visually compact.
 
 **Inherited `mini` options** — all flags and config fields that apply to `mini` also apply to `mini-icon`, including:

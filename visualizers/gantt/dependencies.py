@@ -261,7 +261,7 @@ def icon_for_number(
     if available is None:
         return candidates[0]
     for candidate in candidates:
-        if candidate in available:
+        if candidate.lower() in available:
             return candidate
     return None
 
