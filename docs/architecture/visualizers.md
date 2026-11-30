@@ -116,5 +116,5 @@ the completeness probes in `tests/`.
 ## sheets — inspection previews
 
 `visualizers/sheets.py` (no package): standalone SVG-string builders for
-`palettesheet` / `colorsheet` / `fontsheet` / `iconsheet` /
+`palettesheet` / `colorsheet` / `fontsheet` / `iconsheet` / `countersheet` /
 `patternsheet`. They bypass the layout/renderer pipeline entirely.

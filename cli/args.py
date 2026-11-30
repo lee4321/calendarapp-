@@ -341,8 +341,8 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
     Calendar visualizers : weekly, mini, mini-icon, text-mini, timeline, blockplan
     Output utilities     : excelblockplan, exportdata
     Inspection / listing : themes, fonts, fontsheet, papersizes, patterns, glyphs,
-                           patternsheet, icons, iconsheet, colors, colorsheet,
-                           palettes, palettesheet
+                           patternsheet, icons, iconsheet, countersheet, colors,
+                           colorsheet, palettes, palettesheet
     Help                 : help <subcommand>
 
     Argument groups (per visualizer subcommand)
@@ -425,6 +425,7 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
     palettes = sub.add_parser("palettes", help="List available color palettes from database")
     palettesheet = sub.add_parser("palettesheet", help="Generate a SVG preview of a named palette")
     iconsheet = sub.add_parser("iconsheet", help="Generate a SVG grid preview of icons from database")
+    countersheet = sub.add_parser("countersheet", help="Generate a SVG grid preview of counter icons from database")
     patternsheet = sub.add_parser(
         "patternsheet",
         help="Generate a SVG grid preview of day-box patterns from database",
@@ -446,6 +447,7 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
             "colors",
             "colorsheet",
             "compactplan",
+            "countersheet",
             "excelblockplan",
             "exportdata",
             "fonts",
@@ -573,71 +575,75 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
         ),
     )
 
-    # iconsheet subcommand arguments
-    iconsheet.add_argument(
-        "--filter",
-        "-f",
-        type=str,
-        default=None,
-        metavar="TEXT",
-        help="Filter icons by name substring (case-insensitive)",
-    )
-    iconsheet.add_argument(
-        "--color",
-        "-c",
-        type=str,
-        default="#333333",
-        metavar="COLOR",
-        help="Stroke color for icons (default: #333333)",
-    )
-    iconsheet.add_argument(
-        "--paginate",
-        action="store_true",
-        help=(
-            "Split the icons across multiple printable SVG pages instead of one "
-            "large sheet. Enables --columns/--rows; without it a single SVG "
-            "containing every icon is produced (the default)."
-        ),
-    )
-    iconsheet.add_argument(
-        "--columns",
-        "-cols",
-        type=int,
-        default=None,
-        metavar="N",
-        help="Icon columns per page (requires --paginate; default: 8)",
-    )
-    iconsheet.add_argument(
-        "--rows",
-        "-rows",
-        type=int,
-        default=None,
-        metavar="N",
-        help="Icon rows per page (requires --paginate; default: 10)",
-    )
-    iconsheet.add_argument(
-        "--sized",
-        type=int,
-        default=None,
-        metavar="N",
-        help=(
-            "Icon cell size in points (one integer sets both width and height; "
-            "the label/spacing gaps are unchanged). Requires --paginate; "
-            "default: 24."
-        ),
-    )
-    iconsheet.add_argument(
-        "--outputfile",
-        "-of",
-        type=str,
-        default=None,
-        metavar="PATH",
-        help=(
-            "Output file name and path (default: output/iconsheet.svg). "
-            "With --paginate, a '_pNN' suffix is appended per page "
-            "(e.g. iconsheet_p01.svg)."
-        ),
-    )
+    # iconsheet and countersheet arguments (identical apart from their source)
+    for icon_parser, noun, stem in (
+        (iconsheet, "icons", "iconsheet"),
+        (countersheet, "counter icons", "countersheet"),
+    ):
+        icon_parser.add_argument(
+            "--filter",
+            "-f",
+            type=str,
+            default=None,
+            metavar="TEXT",
+            help=f"Filter {noun} by name substring (case-insensitive)",
+        )
+        icon_parser.add_argument(
+            "--color",
+            "-c",
+            type=str,
+            default="#333333",
+            metavar="COLOR",
+            help=f"Stroke color for {noun} (default: #333333)",
+        )
+        icon_parser.add_argument(
+            "--paginate",
+            action="store_true",
+            help=(
+                f"Split the {noun} across multiple printable SVG pages instead of one "
+                "large sheet. Enables --columns/--rows; without it a single SVG "
+                "containing every icon is produced (the default)."
+            ),
+        )
+        icon_parser.add_argument(
+            "--columns",
+            "-cols",
+            type=int,
+            default=None,
+            metavar="N",
+            help="Icon columns per page (requires --paginate; default: 8)",
+        )
+        icon_parser.add_argument(
+            "--rows",
+            "-rows",
+            type=int,
+            default=None,
+            metavar="N",
+            help="Icon rows per page (requires --paginate; default: 10)",
+        )
+        icon_parser.add_argument(
+            "--sized",
+            type=int,
+            default=None,
+            metavar="N",
+            help=(
+                "Icon cell size in points (one integer sets both width and height; "
+                "the label/spacing gaps are unchanged). Requires --paginate; "
+                "default: 24."
+            ),
+        )
+        icon_parser.add_argument(
+            "--outputfile",
+            "-of",
+            type=str,
+            default=None,
+            metavar="PATH",
+            help=(
+                f"Output file name and path (default: output/{stem}.svg). "
+                "With --paginate, a '_pNN' suffix is appended per page "
+                f"(e.g. {stem}_p01.svg)."
+            ),
+        )
 
     # patternsheet subcommand arguments
     patternsheet.add_argument(
@@ -897,6 +903,7 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
         palettes,
         palettesheet,
         iconsheet,
+        countersheet,
         patternsheet,
         colorsheet,
         exportdata,
@@ -1271,6 +1278,7 @@ def _create_argument_parser(default_output: str) -> argparse.ArgumentParser:
         palettes,
         palettesheet,
         iconsheet,
+        countersheet,
         patternsheet,
         colorsheet,
         fontsheet,

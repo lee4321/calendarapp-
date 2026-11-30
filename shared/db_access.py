@@ -31,6 +31,11 @@ def _themable_counter_svg(svg: str) -> str:
     return _BLACK_PAINT_RE.sub(r'\1="currentColor"', _UNSTROKED_DISC_RE.sub('<circle stroke="none"', svg))
 
 
+def _natural_key(name: str) -> list[tuple[int, int | str]]:
+    """Sort key for *name* that orders digit runs by numeric value."""
+    return [(0, int(part)) if part.isdecimal() else (1, part) for part in re.split(r"(\d+)", name) if part]
+
+
 # Holiday categories from the 'holidays' package that count as non-working days,
 # in precedence order: when several of them fall on one date, the name from the
 # earliest category in this tuple is the one shown.
@@ -596,6 +601,20 @@ class CalendarDB:
             return []
         cursor.execute("SELECT name, svg FROM counter_icons")
         return [{"name": row["name"], "svg": _themable_counter_svg(row["svg"] or "")} for row in cursor.fetchall()]
+
+    def get_counter_icons(self) -> list[dict]:
+        """
+        Return all rows of the counter_icons table in natural name order.
+
+        Digit runs compare as numbers, so ``Sans-2`` precedes ``Sans-10``.
+        Empty when the database has no ``counter_icons`` table.
+
+        Returns:
+            List of dict rows with keys: name, svg
+        """
+        with self._get_connection() as conn:
+            rows = self._counter_icon_rows(conn.cursor())
+        return sorted(rows, key=lambda row: _natural_key(str(row["name"])))
 
     def get_all_icons(self) -> list[dict]:
         """
