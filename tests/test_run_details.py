@@ -287,3 +287,25 @@ def test_a_day_pattern_is_named_by_the_rule_that_won_it():
     ]
     result = StyleEngine(rules).evaluate_day(DayContext(date="20260119", nonworkday=True))
     assert (result.pattern, result.pattern_source) == ("second", "second")
+
+
+def test_exception_icon_is_the_durations_number():
+    from renderers.details_record import DetailsRecord
+    from renderers.html_details import exception_icon
+    from shared.data_models import Event
+
+    def event(name, start, number):
+        return Event(task_name=name, start=start, end="20260320", number_icon=number)
+
+    first, second = event("Build", "20260302", "darksquare-1"), event("Build", "20260309", "darksquare-2")
+    record = DetailsRecord("weekly", [first, second, event("Review", "20260302", "")])
+
+    def icon_of(task, day="", **fields):
+        use = exception_icon(record, record.add_exception("overflow", task, day, **fields))
+        return use.icon if use else None
+
+    assert icon_of("Build", event=second) == "darksquare-2"
+    assert icon_of("Build", "20260309") == "darksquare-2"  # same name, told apart by day
+    assert icon_of("Build", "20260311") is None  # ambiguous
+    assert icon_of("Review") is None  # no number
+    assert icon_of("Unknown") is None

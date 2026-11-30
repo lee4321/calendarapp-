@@ -34,14 +34,14 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from renderers.details_fields import ICON_FIELDS
-from renderers.details_record import ROLE_MEANINGS, EventNote, IconUse, mark
+from renderers.details_record import ROLE_MEANINGS, EventNote, IconUse, event_key, mark
 from renderers.table_columns import TableColumn, cell_icon_visible, cell_value, resolve_field, resolve_table_columns
 from shared.holiday_listing import format_datekey
 from shared.wbs_filter import wbs_depth, wbs_sort_key
 
 if TYPE_CHECKING:
     from config.config import CalendarConfig
-    from renderers.details_record import DetailsRecord
+    from renderers.details_record import DetailsException, DetailsRecord
     from shared.run_paths import RunPaths
 
 SECTION_EVENTS = "events"
@@ -293,7 +293,33 @@ def document_icon_uses(record: DetailsRecord, config: CalendarConfig, holiday_ro
     for row in holiday_rows:
         for use in holiday_icons(record, row):
             seen.setdefault(use, None)
+    for entry in record.exceptions:
+        use = exception_icon(record, entry)
+        # The same icon in the same color is one file, whatever it was drawn for.
+        if use is not None and not any((s.icon, s.color) == (use.icon, use.color) for s in seen):
+            seen[use] = None
     return list(seen)
+
+
+def exception_icon(record: DetailsRecord, entry: DetailsException) -> IconUse | None:
+    """The number icon of the duration *entry* concerns, as the chart drew it.
+
+    None when the item has no number, or when only a name shared by
+    differently numbered items identifies it.
+    """
+    if entry.key is not None:
+        notes = [n for n in record.events if event_key(n.event) == entry.key]
+    else:
+        notes = [n for n in record.events if entry.task and n.event.task_name == entry.task]
+        day = entry.start[:8] or entry.datekey
+        notes = [n for n in notes if str(n.event.start)[:8] == day] or notes
+    if len({n.event.number_icon for n in notes}) != 1:
+        return None
+    note = notes[0]
+    name = str(note.event.number_icon or "").strip().lower()
+    if not name:
+        return None
+    return next((use for use in note.icons if use.icon == name), IconUse(name, None, "duration"))
 
 
 def holiday_icons(record: DetailsRecord, row: dict) -> list[IconUse]:
@@ -525,6 +551,7 @@ def _exceptions_section(
     views = [
         RowView(
             {
+                "icon": exception_icon(record, e),
                 "visualizer": e.visualizer,
                 "kind": e.kind,
                 "issue": e.issue,
@@ -538,6 +565,14 @@ def _exceptions_section(
         )
         for e in sorted(record.exceptions, key=lambda e: (e.datekey or e.start, e.task, e.kind))
     ]
+    # A number the chart drew is linked by the file exported for that use.
+    by_look = {(use.icon, use.color): path for use, path in links.paths.items()}
+    paths = dict(links.paths)
+    for view in views:
+        use = view.icon
+        if use is not None and (use.icon, use.color) in by_look:
+            paths.setdefault(use, by_look[use.icon, use.color])
+    links = replace(links, paths=paths)
     rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in views]
     return [*lines, *table(columns, rows)]
 
