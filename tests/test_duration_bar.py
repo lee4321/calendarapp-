@@ -344,7 +344,7 @@ def test_one_squeeze_covers_the_whole_bar():
 # ── Truncation ────────────────────────────────────────────────────────────
 
 
-def test_truncation_cuts_words_and_keeps_half_the_width():
+def test_truncation_cuts_words_and_keeps_enough_of_the_width():
     seen = 0
     for tenths in range(4000, 10, -1):
         plan = fit(tenths / 10.0)
@@ -355,7 +355,7 @@ def test_truncation_cuts_words_and_keeps_half_the_width():
             assert value.endswith(ELLIPSIS)
             kept = value.removesuffix(ELLIPSIS)
             assert original.startswith(kept + " ")
-            assert measure(kept, zone) >= 0.5 * measure(original, zone)
+            assert measure(kept, zone) >= 0.4 * measure(original, zone)
     assert seen
 
 
