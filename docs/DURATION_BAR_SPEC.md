@@ -120,7 +120,7 @@ Before squeezing:
 
 Level 3:
 
-- Cut at a word boundary and add an ellipsis. At least 50% of the original
+- Cut at a word boundary and add an ellipsis. At least 40% of the original
   **width** must remain. Then squeeze, down to 70%.
 - Name and notes share one squeeze factor.
 - A one-word name cannot be truncated and moves to Level 4.

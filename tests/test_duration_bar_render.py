@@ -396,7 +396,7 @@ def test_dropped_content_is_reported_by_kind():
 
 
 def test_notes_dropped_to_keep_the_name_are_reported_as_such():
-    event = _event(notes="A very long description that cannot be cut to half its width and still fit")
+    event = _event(notes="A very long description that cannot be cut to 40% of its width and still fit")
     _renderer, plan, content, _look = _draw(_config(), w=110, event=event)
     assert plan.notes_yielded
     details = [detail for kind, detail in bar_exceptions(plan, content, 2) if kind == dr.KIND_CONTENT_DROPPED]

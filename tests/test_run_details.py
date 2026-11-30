@@ -309,3 +309,13 @@ def test_exception_icon_is_the_durations_number():
     assert icon_of("Build", "20260311") is None  # ambiguous
     assert icon_of("Review") is None  # no number
     assert icon_of("Unknown") is None
+
+
+def test_exception_rows_sort_by_icon_name_with_numbers_in_order():
+    from renderers.details_record import IconUse
+    from renderers.html_details import _icon_name_key
+
+    names = ["circle-10", None, "circle-2", "box-3", "circle"]
+    uses = [IconUse(name, None, "duration") if name else None for name in names]
+    ordered = [use.icon if use else None for use in sorted(uses, key=_icon_name_key)]
+    assert ordered == ["box-3", "circle", "circle-2", "circle-10", None]

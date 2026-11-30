@@ -27,6 +27,7 @@ names the document's content settings, not its file format.
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -565,6 +566,8 @@ def _exceptions_section(
         )
         for e in sorted(record.exceptions, key=lambda e: (e.datekey or e.start, e.task, e.kind))
     ]
+    # By icon name; the sort is stable, so one icon's rows stay in date order.
+    views.sort(key=lambda view: _icon_name_key(view.icon))
     # A number the chart drew is linked by the file exported for that use.
     by_look = {(use.icon, use.color): path for use, path in links.paths.items()}
     paths = dict(links.paths)
@@ -575,6 +578,14 @@ def _exceptions_section(
     links = replace(links, paths=paths)
     rows = [[render_cell(c, v, links, color_mode, empty) for c in columns] for v in views]
     return [*lines, *table(columns, rows)]
+
+
+def _icon_name_key(use: IconUse | None) -> tuple:
+    """Order by icon name, its numbers as numbers (2 before 10); no icon last."""
+    if use is None:
+        return (1, ())
+    parts = re.split(r"(\d+)", use.icon)
+    return (0, tuple(int(part) if i % 2 else part for i, part in enumerate(parts)))
 
 
 def _holidays_section(

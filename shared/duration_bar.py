@@ -43,7 +43,7 @@ MIN_SIZE = 7.0
 #: Narrowest a bar's contents are squeezed to, as a share of natural width.
 MIN_SQUEEZE = 0.7
 #: Share of a name's (or notes') natural width that cutting it must keep.
-MIN_TEXT_KEPT = 0.5
+MIN_TEXT_KEPT = 0.4
 #: Height of one row, as a multiple of the size of the text in it.
 ROW_HEIGHT_FACTOR = 1.25
 
