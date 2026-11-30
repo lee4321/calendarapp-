@@ -7,6 +7,7 @@ Provides SQLite access to calendar.db for events, holidays, and special days.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
@@ -15,6 +16,20 @@ from datetime import datetime
 from shared.events_schema import migrate_events_table
 
 logger = logging.getLogger(__name__)
+
+_BLACK_PAINT_RE = re.compile(r'\b(fill|stroke)="#000000"')
+# A filled circle that says nothing about its stroke.
+_UNSTROKED_DISC_RE = re.compile(r'<circle\b(?![^>]*\bstroke=)(?=[^>]*\bfill="#000000")')
+
+
+def _themable_counter_svg(svg: str) -> str:
+    """*svg* with literal black as ``currentColor`` and filled discs left unstroked.
+
+    A disc fills its viewBox, so a stroke inherited from the icon's color would
+    be clipped at the edges and flatten its sides.
+    """
+    return _BLACK_PAINT_RE.sub(r'\1="currentColor"', _UNSTROKED_DISC_RE.sub('<circle stroke="none"', svg))
+
 
 # Holiday categories from the 'holidays' package that count as non-working days,
 # in precedence order: when several of them fall on one date, the name from the
@@ -567,17 +582,42 @@ class CalendarDB:
             row = cursor.fetchone()
             return row["name"] if row else None
 
+    @staticmethod
+    def _counter_icon_rows(cursor: sqlite3.Cursor) -> list[dict]:
+        """
+        Rows of the optional ``counter_icons`` table, ready to be recolored.
+
+        Some families paint in literal black, which would override the color an
+        icon is drawn in; black becomes ``currentColor`` (black when no color is
+        given).  Other paint, such as white digits on a filled badge, is kept.
+        """
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'counter_icons'")
+        if not cursor.fetchone():
+            return []
+        cursor.execute("SELECT name, svg FROM counter_icons")
+        return [{"name": row["name"], "svg": _themable_counter_svg(row["svg"] or "")} for row in cursor.fetchall()]
+
     def get_all_icons(self) -> list[dict]:
         """
-        Return all icon rows from icon table ordered by name.
+        Return all rows of the icon and counter_icons tables ordered by name.
+
+        Counter icons have no filename or aliases; where both tables hold a
+        name, only the ``icon`` row is returned.
 
         Returns:
             List of dict rows with keys: filename, name, alternativenames, svg
         """
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT filename, name, alternativenames, svg FROM icon ORDER BY name")
-            return [dict(row) for row in cursor.fetchall()]
+            cursor.execute("SELECT filename, name, alternativenames, svg FROM icon")
+            icons = [dict(row) for row in cursor.fetchall()]
+            taken = {str(row["name"]).lower() for row in icons}
+            icons += [
+                {"filename": None, "alternativenames": None, **row}
+                for row in self._counter_icon_rows(cursor)
+                if str(row["name"]).lower() not in taken
+            ]
+            return sorted(icons, key=lambda row: str(row["name"]))
 
     def get_all_colors(self) -> list[dict]:
         """
@@ -633,12 +673,18 @@ class CalendarDB:
         """
         Return an icon lookup map for name/aliases to SVG markup.
 
-        Keys are lowercase icon names and aliases.
+        Keys are lowercase icon names and aliases.  The number icons in the
+        optional ``counter_icons`` table are included; where both tables hold a
+        name, the ``icon`` row wins.  A counter name beats an ``icon`` alias.
         """
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT name, alternativenames, svg FROM icon")
             icon_map: dict[str, str] = {}
+            for row in self._counter_icon_rows(cursor):
+                name = str(row["name"]).strip().lower()
+                if name and row["svg"]:
+                    icon_map[name] = row["svg"]
+            cursor.execute("SELECT name, alternativenames, svg FROM icon")
             for row in cursor.fetchall():
                 name = str(row["name"]).strip().lower()
                 svg = row["svg"]

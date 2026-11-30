@@ -504,6 +504,38 @@ def _numbered_icons(prefix: str, count: int = 31, *, zero_pad: bool = True) -> l
     return [f"{prefix}-{n:02d}" if zero_pad else f"{prefix}-{n}" for n in range(1, count + 1)]
 
 
+# Number-icon families in ``counter_icons`` that are icon sets under their own
+# names, each holding ``<family>-1`` up to the count given here.
+_COUNTER_FAMILIES: dict[str, int] = {
+    "Sans": 149,
+    "Sans-Circle": 100,
+    "Sans-Compressed": 50,
+    "Sans-Filled-Circle": 100,
+    "Sans-Filled-Square": 100,
+    "Sans-Filled-Squircle": 100,
+    "Sans-Italic": 59,
+    "Sans-Oval": 50,
+    "Sans-Square": 100,
+    "Sans-Squircle": 100,
+    "Script-Circle": 100,
+    "Script-Filled-Circle": 100,
+    "Script-Filled-Square": 100,
+    "Script-Filled-Squircle": 100,
+    "Script-Square": 100,
+    "Script-Squircle": 100,
+    "Serif-Circle": 100,
+    "Serif-Filled-Circle": 100,
+    "Serif-Filled-Square": 100,
+    "Serif-Filled-Squircle": 100,
+    "Serif-Narrow": 150,
+    "Serif-Narrow-Circle": 150,
+    "Serif-Narrow-Filled-Circle": 150,
+    "Serif-Narrow-Square": 150,
+    "Serif-Square": 100,
+    "Serif-Squircle": 100,
+}
+
+
 # Canonical mapping of icon-list names to their icon-name sequences.
 # Used by the compactplan duration-start icons and the mini-icon view.
 ICON_SETS: dict[str, list[str]] = {
@@ -513,6 +545,7 @@ ICON_SETS: dict[str, list[str]] = {
     "circles": _numbered_icons("circle", zero_pad=False),
     "squircles": _numbered_icons("squircle"),
     "darksquircles": _numbered_icons("darksquircle"),
+    **{family: _numbered_icons(family, count, zero_pad=False) for family, count in _COUNTER_FAMILIES.items()},
 }
 
 

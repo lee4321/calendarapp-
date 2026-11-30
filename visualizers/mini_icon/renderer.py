@@ -2,9 +2,8 @@
 SVG renderer for mini-icon calendar visualization.
 
 Like MiniCalendarRenderer but replaces day-number text with icons drawn
-from one of the six pre-defined icon sets (squares, darksquare, darkcircles,
-circles, squircles, darksquircles).  Icons are loaded from the database icon
-cache and scaled to fill each day cell.
+from one of the icon sets in ``ICON_SETS``.  Icons are loaded from the database
+icon cache and scaled to fill each day cell.
 """
 
 from __future__ import annotations
