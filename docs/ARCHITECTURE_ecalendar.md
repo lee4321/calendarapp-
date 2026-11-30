@@ -218,7 +218,7 @@ all subcommands and their option groups.
 | Category | Subcommands |
 |---|---|
 | Calendar visualizers | `weekly`, `mini`, `mini-icon`, `candybar`, `text-mini`, `timeline`, `blockplan` |
-| Inspection / listing | `themes`, `fonts`, `fontsheet`, `papersizes`, `patterns`, `icons`, `iconsheet`, `colors`, `colorsheet`, `palettes`, `palette` |
+| Inspection / listing | `themes`, `fonts`, `fontsheet`, `papersizes`, `patterns`, `icons`, `iconsheet`, `countersheet`, `colors`, `colorsheet`, `palettes`, `palette` |
 | Output utilities | `excelblockplan`, `exportdata` |
 | Help | `help` |
 
@@ -579,7 +579,7 @@ each rendered at 24×24 with its name label below.
 **Label staggering:** Odd-column labels are offset 12 px lower than even-column
 labels to reduce visual overlap on narrow icons.
 
-**Called by:** `run()` when `args.command == "iconsheet"`.
+**Called by:** `run()` when `args.command` is `"iconsheet"` or `"countersheet"` (the latter reads `CalendarDB.get_counter_icons()`).
 
 **Why it exists:** Lets users quickly identify icon names for use in event `Icon`
 fields and theme rules, without needing to open the database directly.

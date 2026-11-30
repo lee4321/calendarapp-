@@ -484,7 +484,8 @@ def _open_calendar_db(db_path: str) -> CalendarDB:
 
     Called by:
         run() for every subcommand that needs database access: papersizes,
-        patterns, patternsheet, icons, iconsheet, colors, colorsheet, palettes,
+        patterns, patternsheet, icons, iconsheet, countersheet, colors, colorsheet,
+        palettes,
         palettesheet, excelblockplan, exportdata, and all calendar-visualizer commands.
 
     Calls:

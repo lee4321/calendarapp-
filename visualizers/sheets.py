@@ -1067,9 +1067,15 @@ def _generate_iconsheet_svg(
     columns: int = 8,
     rows: int = 10,
     cell_size: int = 24,
+    keep_root_style: bool = False,
+    default_fill: bool = False,
+    fit_labels: bool = False,
 ) -> list[Path]:
     """
-    Write one or more SVG grids of icon previews from the ``icon`` table.
+    Write one or more SVG grids of icon previews.
+
+    Draws the ``icon`` table for iconsheet and the ``counter_icons`` table for
+    countersheet.
 
     Lets users identify icon names for use in event ``Icon`` fields and
     theme hash-rules without needing to query the database directly.
@@ -1109,7 +1115,7 @@ def _generate_iconsheet_svg(
     so the SVG scales the content to fit the cell.
 
     Called by:
-        run() when args.command == "iconsheet".
+        run() when args.command is "iconsheet" or "countersheet".
 
     Args:
         icons:       List of icon dicts with keys: name, svg (raw SVG markup).
@@ -1125,6 +1131,12 @@ def _generate_iconsheet_svg(
         rows:        Rows of icons per page when paginating (default 10).
         cell_size:   Icon render box size in points (width = height); the
                      label/spacing gaps are unchanged (default 24).
+        keep_root_style: Carry each icon's root ``style`` attribute (e.g.
+                     ``fill-rule:evenodd``) over to its cell.
+        default_fill: Also give *color* as the fill of a ``currentColor`` icon
+                     whose root sets no fill, so unpainted paths are not black.
+        fit_labels:  Keep labels clear: widen cells to the longest name, drop
+                     labels below the icon box and widen the page to its title.
 
     Returns:
         List of ``Path`` objects actually written, in page order.
@@ -1143,6 +1155,16 @@ def _generate_iconsheet_svg(
     _DEFAULT_COLS = 12  # single-sheet grid width
     CELL_W = ICON_SIZE + GAP_X
     CELL_H = ICON_SIZE + LABEL_H + GAP_Y
+    side_pad = 0
+    label_drop = 5  # label baseline below the icon box
+    if fit_labels:
+        label_drop = 10  # clears icons that fill their box
+        # Labels are staggered, so each has the width of two cells. 5 pt per
+        # character approximates the 9 pt label font.
+        label_w = 5 * max((len(str(row.get("name") or "").strip()) for row in icons), default=0)
+        CELL_W = max(CELL_W, math.ceil(label_w / 2) + 4)
+        # Keep the outermost labels, centred on their icons, on the page.
+        side_pad = max(0, math.ceil((label_w - ICON_SIZE) / 2) - MARGIN)
 
     _svg_open_re = re.compile(r"<svg\b[^>]*>", re.IGNORECASE | re.DOTALL)
     _viewbox_re = re.compile(r'viewBox=["\'][\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)["\']', re.IGNORECASE)
@@ -1155,7 +1177,10 @@ def _generate_iconsheet_svg(
         """Render a single page of icons to an SVG document string."""
         page_n = len(page_icons)
         page_rows = math.ceil(page_n / ncols) if page_n else 1
-        svg_w = MARGIN * 2 + ncols * CELL_W - GAP_X
+        svg_w = MARGIN * 2 + side_pad * 2 + (ncols - 1) * CELL_W + ICON_SIZE
+        if fit_labels:
+            # About 14 pt per character of the 26 pt title, plus the count.
+            svg_w = max(svg_w, MARGIN * 2 + 14 * len(header) + (120 if show_count else 0))
         svg_h = MARGIN + TITLE_H + page_rows * CELL_H - GAP_Y + MARGIN
 
         count_tspan = (
@@ -1176,7 +1201,7 @@ def _generate_iconsheet_svg(
         for i, row in enumerate(page_icons):
             r = i // ncols
             col = i % ncols
-            x = MARGIN + col * CELL_W
+            x = MARGIN + side_pad + col * CELL_W
             y = MARGIN + TITLE_H + r * CELL_H
 
             name = str(row.get("name") or "").strip()
@@ -1205,13 +1230,22 @@ def _generate_iconsheet_svg(
                     svg_raw,
                     re.IGNORECASE | re.DOTALL,
                 )
-                color_attr = f' fill="{orig_fill_match.group(1)}"' if orig_fill_match else ""
+                if orig_fill_match:
+                    color_attr = f' fill="{orig_fill_match.group(1)}"'
+                else:
+                    color_attr = f' fill="{color}"' if default_fill else ""
             else:
                 color_attr = f' fill="{color}"'
 
+            style_attr = ""
+            if keep_root_style:
+                style_match = re.search(r"<svg\b[^>]*?\sstyle=([\"'])(.*?)\1", svg_raw, re.IGNORECASE | re.DOTALL)
+                if style_match:
+                    style_attr = f" style={style_match.group(1)}{style_match.group(2)}{style_match.group(1)}"
+
             embedded = _svg_open_re.sub(
                 f'<svg x="{x}" y="{y}" width="{ICON_SIZE}" height="{ICON_SIZE}"'
-                f' viewBox="{vb}"{color_attr}'
+                f' viewBox="{vb}"{color_attr}{style_attr}'
                 f' xmlns="http://www.w3.org/2000/svg">',
                 svg_colored,
                 count=1,
@@ -1225,7 +1259,7 @@ def _generate_iconsheet_svg(
 
             # Alternate label Y by column so adjacent labels are staggered and
             # do not overlap each other.
-            label_y = y + ICON_SIZE + 5 + (12 if col % 2 else 0)
+            label_y = y + ICON_SIZE + label_drop + (12 if col % 2 else 0)
 
             lines.append(
                 f'  <text x="{x + ICON_SIZE // 2}" y="{label_y}"'

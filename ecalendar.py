@@ -9,7 +9,7 @@ Creates highly customizable calendars with events from a SQLite database.
 
 from __future__ import annotations
 
-__version__ = "26.11.29.0"
+__version__ = "26.11.30.0"
 
 import logging
 import sys
@@ -100,14 +100,14 @@ def _validate_pagination_args(args) -> int:
     """
     Validate the shared ``--paginate`` option group of the sample-sheet commands.
 
-    ``colorsheet``, ``fontsheet``, ``iconsheet`` and ``palettesheet`` all expose
-    the same pagination flags, so the same two rules apply to each of them:
+    ``colorsheet``, ``fontsheet``, ``iconsheet``, ``countersheet`` and
+    ``palettesheet`` all expose the same pagination flags, so the same two rules apply to each of them:
     ``--columns``/``--rows``/``--sized`` are only meaningful alongside
     ``--paginate``, and ``--sized`` must be a positive number of points.
 
     Called by:
         run() at the start of the colorsheet / fontsheet / iconsheet /
-        palettesheet branches.
+        countersheet / palettesheet branches.
 
     Returns:
         0 when the arguments are valid, 1 after printing an error to stderr.
@@ -174,7 +174,7 @@ def run(argv: list[str] | None = None) -> int:
           fonts     → FONT_REGISTRY + print
           fontsheet → _generate_fontsheet_svg
           papersizes, patterns, glyphs, icons, colors, palettes → DB query + print
-          iconsheet → _generate_iconsheet_svg
+          iconsheet, countersheet → _generate_iconsheet_svg
           patternsheet → _generate_patternsheet_svg
           colorsheet→ _generate_colorsheet_svg (HSV-sorted via _hsv_sort_key)
           palettesheet → _generate_palette_svg
@@ -401,15 +401,21 @@ def run(argv: list[str] | None = None) -> int:
                 print("  " + "".join(f"{n:<{col_width}}" for n in row_names).rstrip())
         return 0
 
-    if args.command == "iconsheet":
+    if args.command in ("iconsheet", "countersheet"):
+        counters = args.command == "countersheet"
+        noun = "counter icons" if counters else "icons"
         db = _open_calendar_db(args.database)
-        all_icons = db.get_all_icons()
+        all_icons = db.get_counter_icons() if counters else db.get_all_icons()
         filtered = all_icons
         if args.filter:
             flt = args.filter.lower()
             filtered = [row for row in all_icons if flt in str(row.get("name") or "").lower()]
+        if counters and not all_icons:
+            print(f"Error: no counter icons in database '{args.database}'.", file=sys.stderr)
+            print("Use importers/import_counter_icons.py to add them.", file=sys.stderr)
+            return 1
         if not filtered:
-            print(f"Error: no icons match filter '{args.filter}'.", file=sys.stderr)
+            print(f"Error: no {noun} match filter '{args.filter}'.", file=sys.stderr)
             print(
                 "Use 'ecalendar.py icons' to list available icon names.",
                 file=sys.stderr,
@@ -418,8 +424,10 @@ def run(argv: list[str] | None = None) -> int:
         rc = _validate_pagination_args(args)
         if rc:
             return rc
-        out_path = Path(args.outputfile) if args.outputfile else Path("output") / "iconsheet.svg"
-        sheet_title = "Icons" if not args.filter else f"Icons: {args.filter}"
+        out_path = Path(args.outputfile) if args.outputfile else Path("output") / f"{args.command}.svg"
+        sheet_title = "Counter Icons" if counters else "Icons"
+        if args.filter:
+            sheet_title += f": {args.filter}"
         written = _generate_iconsheet_svg(
             filtered,
             out_path,
@@ -429,6 +437,9 @@ def run(argv: list[str] | None = None) -> int:
             columns=args.columns if args.columns is not None else 8,
             rows=args.rows if args.rows is not None else 10,
             cell_size=args.sized if args.sized is not None else 24,
+            keep_root_style=counters,
+            default_fill=counters,
+            fit_labels=counters,
         )
         if not args.quiet:
             for page_path in written:
