@@ -1584,7 +1584,7 @@ details:
     # [a list of a mapping]
     columns: [{align: right, field: source_id, header: ID}, {align: center, field: marker, header: Key}, {field: original_icon, header: Event Icon}, {field: name, header: Task Name, indent: true}, {field: category, header: Type}, {field: status, header: Status}, {align: right, field: priority, header: Pri}, {field: wbs, header: WBS}, {align: right, field: percent_complete, format: '{:.0%}', header: '%'}, {date_format: YYYY-MM-DD, field: start_date, header: Start}, {date_format: YYYY-MM-DD, field: end_date, header: Finish}, {field: resource_names, header: Resources}, {field: resource_group, header: Group}, {field: assigned_color, header: Color}, {field: notes, header: Notes, max_lines: 3}, {field: drawn, header: Drawn}]
     # [a list of a mapping]
-    exception_columns: [{field: issue, header: Issue}, {field: task, header: Task}, {date_format: YYYY-MM-DD, field: date, header: Date}, {field: ref, header: Ref}, {field: detail, header: Detail}]
+    exception_columns: [{align: center, field: icon, header: Icon}, {field: issue, header: Issue}, {field: task, header: Task}, {date_format: YYYY-MM-DD, field: date, header: Date}, {field: ref, header: Ref}, {field: detail, header: Detail}]
     # [a list of a mapping]
     holiday_columns: [{align: center, field: icons, header: Icon}, {field: date, header: Date}, {field: name, header: Name}, {field: kind, header: Kind}, {field: nonworkday, header: Non-work}, {field: notes, header: Notes}]
   icons:

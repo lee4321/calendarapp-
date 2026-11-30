@@ -759,6 +759,7 @@ class DetailsMarkdown:
     )
     exception_columns: list[dict[str, Any]] = field(
         default_factory=lambda: [
+            {"field": "icon", "header": "Icon", "align": "center"},
             {"field": "issue", "header": "Issue"},
             {"field": "task", "header": "Task"},
             {"field": "date", "header": "Date", "date_format": "YYYY-MM-DD"},

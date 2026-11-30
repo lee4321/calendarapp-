@@ -96,6 +96,7 @@ style_rules:
 durations:
   icon_size: 10.0
   dates: { show_start: true, show_end: true }
+  number_duration_icons: Sans-Filled-Circle
 
 weekly:
   bar_corner_radius: 2

@@ -42,6 +42,7 @@ ICON_FIELDS: frozenset[str] = frozenset({"icons", "icon", "marker"})
 
 #: Fields of an exception row.
 EXCEPTION_FIELDS: tuple[str, ...] = (
+    "icon",
     "visualizer",
     "kind",
     "issue",
