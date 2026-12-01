@@ -50,7 +50,7 @@ from shared.date_utils import format_arrow_date
 from shared.duration_bar import BarStyle, bar_height
 from shared.item_order import sort_events, sort_key_for_stable
 from shared.orientation import Orientation, Side
-from shared.palettes import resolve_event_palette
+from shared.palettes import effective_palettes, resolve_event_palette
 from shared.rule_engine import StyleEngine, StyleResult
 from shared.span import Frame
 from shared.wbs_filter import wbs_group, wbs_group_colors, wbs_sort_key
@@ -385,8 +385,8 @@ class TimelineRenderer(BaseSVGRenderer):
             group_colors=group_colors,
             style_engine=style_engine,
         )
-        # How far from the axis each side's bars may reach before they leave
-        # the paper — the axis is not centred, so each side has its own room.
+        # How far from the axis each side's bars may reach before they run into
+        # the edge bands — the axis is not centred, so each side has its own room.
         # None under --shrink: the viewBox is grown to whatever the bars
         # need, so every lane is drawn however deep the stack goes.
         if orient is Orientation.HORIZONTAL:
@@ -396,8 +396,8 @@ class TimelineRenderer(BaseSVGRenderer):
             }
         else:
             duration_rooms = {
-                Side.PRIMARY: max(0.0, area_x + area_w - axis_origin[0]),
-                Side.SECONDARY: max(0.0, axis_origin[0] - area_x),
+                Side.PRIMARY: room_high,
+                Side.SECONDARY: room_low,
             }
 
         durations = self._layout_durations(
@@ -769,7 +769,7 @@ class TimelineRenderer(BaseSVGRenderer):
     @staticmethod
     def _palette_of(config: CalendarConfig) -> list[str]:
         """``palettes.event`` as colours (resolved at render start), else the event-name ink."""
-        colors = config.theme_v3.palettes.event
+        colors = effective_palettes(config.theme_v3.palettes).event
         return list(colors) if isinstance(colors, list) and colors else [role_text(config, "event_name").color]
 
     @staticmethod

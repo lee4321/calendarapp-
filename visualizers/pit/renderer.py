@@ -40,7 +40,7 @@ from shared.callouts import evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date
 from shared.orientation import Orientation, Side, opposite
-from shared.palettes import resolve_palette
+from shared.palettes import effective_palettes, resolve_palette
 from shared.rule_engine import StyleEngine, StyleResult
 from shared.span import Frame
 from visualizers.pit.labella_adapter import (
@@ -358,7 +358,10 @@ class PITRenderer(BaseSVGRenderer):
 
         per_event_styles = per_event_styles or {}
 
-        self._label_palette = resolve_palette(config.theme_v3.boxes.callout.fill_palette, self._db)
+        own = config.theme_v3.boxes.callout.fill_palette
+        self._label_palette = resolve_palette(
+            own if own is not None else effective_palettes(config.theme_v3.palettes).default, self._db
+        )
 
         theme = config.theme_v3
         callout = theme.boxes.callout

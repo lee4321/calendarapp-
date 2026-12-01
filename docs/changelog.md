@@ -2,6 +2,9 @@
 
 One or two sentences per change, with the commit that made it; the commit message holds the detail (`git show <sha>`). Newest first.
 
+- 2026-12-01 d644f6c tools: `tools/refcorpus.sh check` ignores the timestamp in the HTML details document, which had reported unchanged runs as `DIFFERS`.
+- 2026-12-01 06c9343 timeline: vertical duration bars stop at the timebands instead of drawing over them; a lane that no longer fits shows the missing-box icon.
+- 2026-12-01 99995c6 themes: `palettes.default` colours every view and `palettes.views` overrides one; the default theme uses set3 (rdylgn for timeline), and `tools/db/build_db.py` now loads `importers/palettes.txt`.
 - 2026-11-28 durations: weekly, blockplan, timeline and compactplan draw one standard duration bar that fits what it can into its length; gantt keeps its own (**breaking**) — `--includenotes` is removed and `bar_rows: 2` shows notes, so timeline callouts show none by default; the duration-bar size keys of blockplan, timeline and compactplan are retired. See `docs/DURATION_BAR_SPEC.md`.
 - 2026-10-01 themes: one version-3.0 theme schema read by every view (**breaking**) — decoration (timescale, today line, palettes, fonts, holidays, numbered icons, lines) is declared once at the top level; `extends:`, `ThemeEngine`, `UnifiedTheme`, `required_keys`, `DefaultRendererValues` and every built-in theme except `default` are removed; `demonstration.yaml` is generated and lists every attribute; the User Guide and architecture docs are rewritten.
 - 2026-09-26 repo: history rewritten to drop the generated `_sh_*.svg` reference sheets (fresh clone 57.1 → 47.0 MiB); every commit ID changed, and the IDs below are the new ones. Re-clone any copy made before this.

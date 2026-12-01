@@ -54,7 +54,7 @@ render_all() {
 # Strip the <desc>...</desc> block and the details document's Generated
 # line (creation timestamp and argv legitimately differ between runs).
 normalized() {
-  perl -0pe 's/<desc>.*?<\/desc>//gs; s/^- \*\*Generated:\*\*.*$//mg' "$1"
+  perl -0pe 's/<desc>.*?<\/desc>//gs; s/^<li><strong>Generated:<\/strong>.*<\/li>$//mg' "$1"
 }
 
 check() {

@@ -276,14 +276,55 @@ class LineRoles:
 
 
 @dataclass
+class PaletteSet:
+    """One view's colour overrides.  Anything unset falls back to the shared ``palettes`` keys."""
+
+    #: Used for every sequence below that this view does not set itself.
+    default: Palette | None = None
+    month: Palette | None = None
+    fiscal: Palette | None = None
+    group: Palette | None = None
+    event: Palette | None = None
+    month_colors: dict[str, str] = field(default_factory=dict)
+    fiscal_period_colors: dict[str, str] = field(default_factory=dict)
+    group_colors: list[str] = field(default_factory=list)
+
+
+#: A view's override: one palette for everything, or a block of per-sequence keys.
+ViewPalette = Palette | PaletteSet | None
+
+
+@dataclass
+class ViewPalettes:
+    """Per-view overrides, named like the view blocks.  ``mini_calendar`` also serves mini-icon."""
+
+    weekly: ViewPalette = None
+    mini_calendar: ViewPalette = None
+    candybar: ViewPalette = None
+    timeline: ViewPalette = None
+    pit: ViewPalette = None
+    compact_plan: ViewPalette = None
+    blockplan: ViewPalette = None
+    gantt: ViewPalette = None
+    excelblockplan: ViewPalette = None
+
+
+@dataclass
 class Palettes:
     """Colour sequences shared by every view.  Band fills are ``boxes.band.fill_palette``."""
 
-    month: Palette = "colorblind1"
-    fiscal: Palette = "paired"
-    group: Palette = "pastel1"
-    #: Cycled over durations that carry no colour of their own.
-    event: Palette = field(default_factory=lambda: ["lightskyblue", "gold", "tomato", "springgreen", "plum", "khaki"])
+    #: The one setting for every view: used by month, fiscal, group and event wherever
+    #: they are unset, and colours weekly, gantt and Excel bars and pit labels.
+    default: Palette | None = None
+    #: Unset (and no ``default``): colorblind1.
+    month: Palette | None = None
+    #: Unset (and no ``default``): paired.
+    fiscal: Palette | None = None
+    #: Unset (and no ``default``): pastel1.
+    group: Palette | None = None
+    #: Cycled over durations that carry no colour of their own.  Unset (and no
+    #: ``default``): lightskyblue, gold, tomato, springgreen, plum, khaki.
+    event: Palette | None = None
     #: Fills for timeline / pit callout labels.
     label: Palette = "Pastel1"
     #: Explicit month number ("01"-"12") to colour; beats ``month``.
@@ -293,6 +334,8 @@ class Palettes:
     group_colors: list[str] = field(default_factory=list)
     #: Ink for hash patterns drawn in day boxes.
     hash_lines: str = "black"
+    #: Overrides for one view; they beat every shared key above.
+    views: ViewPalettes = field(default_factory=ViewPalettes)
 
 
 # ─── timescale: timebands, ticks and the axis ────────────────────────────────

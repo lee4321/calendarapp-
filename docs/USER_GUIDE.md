@@ -1078,7 +1078,7 @@ text:         # text roles: heading, body, label, day_number, event_name, ... (f
 boxes:        # box roles: default, cell, day, header, band, callout, event, milestone, duration (fill, stroke, pattern ...)
 icons:        # icon roles: event, duration, milestone, missing, overflow (color, size, name)
 lines:        # line roles: axis, tick, grid, separator, border, today, leader, connector, dependency, duration_bar, progress
-palettes:     # month, fiscal, group, event (names or colour lists), plus explicit colour maps
+palettes:     # default (every view), month, fiscal, group, event, colour maps, per-view overrides
 timescale:    # axis, min_segment_width, and the rows of the primary and secondary stacks
 today:        # show, date, label, line extent, highlight (the current day in a day box)
 holidays:     # federal / company / weekend treatment, icons and dates
@@ -1111,7 +1111,23 @@ Every line the program draws — the axis, a tick, a callout leader, a dependenc
 
 ### Palettes
 
-`palettes.month`, `palettes.fiscal`, `palettes.group` and `palettes.event` are each the name of a database palette (`ecalendar.py palettes`) or an inline list of colours. `palettes.month_colors` and `palettes.fiscal_period_colors` set individual colours (`"01"` ... `"12"`, `"01"` ... `"13"`) and win over the palette. `palettes.hash_lines` is the ink of day-box patterns. Colours are CSS names (`navy`) or `#rrggbb`; `none` is transparent.
+`palettes.default` is the one setting for every view. Each value is the name of a database palette (`ecalendar.py palettes`) or an inline list of colours.
+
+```yaml
+palettes:
+  default: Set2                   # every view
+  views:                          # optional, per view
+    timeline: Dark2               # one palette for this view
+    weekly: { month: Pastel1 }    # or override single sequences
+```
+
+`views` takes `weekly`, `mini_calendar` (also mini-icon), `candybar`, `timeline`, `pit`, `compact_plan`, `blockplan`, `gantt` and `excelblockplan`. `text-mini` has no colour. A view entry is either a palette, or a block of `default`, `month`, `fiscal`, `group`, `event`, `month_colors`, `fiscal_period_colors` and `group_colors`.
+
+`palettes.month`, `palettes.fiscal`, `palettes.group` and `palettes.event` set one colour sequence across views. For each sequence the first of these that is set wins: the view's key, the view's `default`, the shared key, `palettes.default`, the built-in palette. `palettes.month_colors`, `palettes.fiscal_period_colors` and `palettes.group_colors` set individual colours (`"01"` ... `"12"`, `"01"` ... `"13"`) and win over the shared palettes; a view that names its own palette for a sequence ignores the shared explicit colours for it.
+
+With `palettes.default`, or a view's own palette or `event`, weekly, gantt and Excel duration bars take a colour by resource group (an event's own `Color` comes first), and pit label boxes take the palette unless `boxes.callout.fill_palette` is set. Without one, those keep their usual colours; the shared `palettes.event` alone does not change them. In every view a matching `style_rules` fill wins over any palette, including the resource-group rules in the default theme. Timeband fills (`boxes.band.fill_palette`), text, lines and holiday colours are not affected.
+
+`palettes.hash_lines` is the ink of day-box patterns. Colours are CSS names (`navy`) or `#rrggbb`; `none` is transparent.
 
 ### Timescale: one stack for every view
 
