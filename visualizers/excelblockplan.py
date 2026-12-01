@@ -60,6 +60,7 @@ from renderers.timescale import Plan, ScaleContext, plan_rows
 from shared.data_models import Event
 from shared.day_classifier import classify_days
 from shared.number_icons import number_duration_icons
+from shared.palettes import bar_group_colors
 from shared.rule_engine import DayContext, StyleEngine
 from shared.span import Span
 from visualizers.base import filter_events
@@ -864,12 +865,14 @@ def _event_day_context(event: Event) -> DayContext:
     return DayContext(date=event.start or "")
 
 
-def _resolve_event_style(engine: StyleEngine | None, event: Event) -> tuple[str | None, str | None]:
+def _resolve_event_style(
+    engine: StyleEngine | None, event: Event, group_color: str | None = None
+) -> tuple[str | None, str | None]:
     """Return ``(fill_color, icon_color)`` from style_rules for *event*.
 
-    Falls back to the event's own ``color`` field when no rule supplies a fill.
+    Falls back to the event's own ``color``, then *group_color*, when no rule supplies a fill.
     """
-    fill_color: str | None = event.color or None
+    fill_color: str | None = event.color or group_color
     icon_color: str | None = None
     if engine is not None:
         sr = engine.evaluate_event(event, ctx=_event_day_context(event))
@@ -978,6 +981,8 @@ def generate_excel_blockplan(
     # replace) holiday shading at the end.
     data_cell_argb: dict[tuple[int, int], str] = {}
 
+    group_colors = bar_group_colors(config, events, db)
+
     for row_offset, event in enumerate(events):
         row = data_start_row + row_offset
         ws.row_dimensions[row].height = 14
@@ -990,7 +995,9 @@ def generate_excel_blockplan(
             cell = ws.cell(row=row, column=col_idx, value=value)
             cell.font = base_font
 
-        fill_color, icon_color = _resolve_event_style(style_engine, event)
+        fill_color, icon_color = _resolve_event_style(
+            style_engine, event, group_colors.get((event.resource_group or "").strip())
+        )
         ev_start = _parse_event_date(event.start)
         ev_end = _parse_event_date(event.end) or ev_start
         if ev_start is None:

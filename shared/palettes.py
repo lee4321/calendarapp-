@@ -2,10 +2,77 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+#: What a sequence is when neither it nor any ``default`` names a palette.
+BUILTIN_PALETTES: dict[str, str | list[str]] = {
+    "month": "colorblind1",
+    "fiscal": "paired",
+    "group": "pastel1",
+    "event": ["lightskyblue", "gold", "tomato", "springgreen", "plum", "khaki"],
+}
+
+#: ``palettes.views`` key of each command whose key is not the command name.
+_VIEW_KEYS = {"mini": "mini_calendar", "mini-icon": "mini_calendar", "compactplan": "compact_plan"}
+
+
+def effective_palettes(palettes: Any, view: str | None = None) -> Any:
+    """*palettes* as *view* (a command or view-block name) sees it, every sequence filled in.
+
+    Most specific first: the view's key, the view's ``default``, the shared key,
+    the shared ``default``, the built-in.  A view that names a palette also
+    drops the shared explicit colours for it.  In the result, ``default`` is
+    set only when one palette was asked for across the board (or for this
+    view's bars); it then equals ``event``, and views whose bars otherwise keep
+    a fixed colour take it.  Safe to apply twice.
+    """
+    from config.theme_schema import PaletteSet, ViewPalettes
+
+    key = _VIEW_KEYS.get(view or "", view or "")
+    over = getattr(palettes.views, key, None)
+    if over is None:
+        over = PaletteSet()
+    elif not isinstance(over, PaletteSet):
+        over = PaletteSet(default=over)
+
+    values = {
+        name: next(
+            v
+            for v in (getattr(over, name), over.default, getattr(palettes, name), palettes.default, builtin)
+            if v is not None
+        )
+        for name, builtin in BUILTIN_PALETTES.items()
+    }
+    for explicit, name in (("month_colors", "month"), ("fiscal_period_colors", "fiscal")):
+        replaced = getattr(over, name) is not None or over.default is not None
+        values[explicit] = {**({} if replaced else getattr(palettes, explicit)), **getattr(over, explicit)}
+    replaced = over.group is not None or over.default is not None
+    values["group_colors"] = over.group_colors or ([] if replaced else palettes.group_colors)
+    asked = any(v is not None for v in (over.event, over.default, palettes.default))
+    return dataclasses.replace(palettes, **values, default=values["event"] if asked else None, views=ViewPalettes())
+
+
+def apply_view_palettes(theme: Any, view: str | None) -> Any:
+    """A copy of *theme* whose ``palettes`` are the ones *view* draws with."""
+    return dataclasses.replace(theme, palettes=effective_palettes(theme.palettes, view))
+
+
+def bar_group_colors(config: Any, events: Any, db: Any) -> dict[str, str]:
+    """``resource group -> colour`` for views whose bars take a palette only when one is asked for.
+
+    ``{}`` unless ``palettes.default`` or the view's override asks.  Groups
+    take colours in sorted name order, wrapping; ungrouped sorts first.
+    """
+    palettes = effective_palettes(config.theme_v3.palettes)
+    if palettes.default is None:
+        return {}
+    colors = resolve_palette(palettes.default, db)
+    groups = sorted({(e.resource_group or "").strip() for e in events})
+    return {g: colors[i % len(colors)] for i, g in enumerate(groups)} if colors else {}
 
 
 def resolve_palette(palette: str | list[str] | None, db: Any) -> list[str]:
@@ -22,14 +89,12 @@ def resolve_palette(palette: str | list[str] | None, db: Any) -> list[str]:
 
 def event_colors(theme: Any, db: Any, fallback: str) -> list[str]:
     """``palettes.event`` resolved, or ``[fallback]`` when the palette is empty."""
-    return resolve_palette(theme.palettes.event, db) or [fallback]
+    return resolve_palette(effective_palettes(theme.palettes).event, db) or [fallback]
 
 
 def resolve_event_palette(config: Any, db: Any) -> list[str]:
     """Replace ``config.theme_v3.palettes.event`` with its colours, so code without a database reads a list."""
-    import dataclasses
-
-    theme = config.theme_v3
+    theme = apply_view_palettes(config.theme_v3, None)
     colors = resolve_palette(theme.palettes.event, db)
     config.theme_v3 = dataclasses.replace(theme, palettes=dataclasses.replace(theme.palettes, event=colors))
     return colors
@@ -58,11 +123,9 @@ def resolve_theme_palettes(config: Any, db: Any) -> None:
     database lacks falls back to the built-in colours.  The result replaces
     ``config.theme_v3`` so code without a database reads plain values.
     """
-    import dataclasses
-
     from config.config import fiscalperiodcolors, monthcolors
 
-    theme = config.theme_v3
+    theme = apply_view_palettes(config.theme_v3, None)
     p = theme.palettes
     month = {**(_numbered(_try(p.month, db, "month"), 12) or monthcolors), **p.month_colors}
     fiscal = {**(_numbered(_try(p.fiscal, db, "fiscal"), 13) or fiscalperiodcolors), **p.fiscal_period_colors}

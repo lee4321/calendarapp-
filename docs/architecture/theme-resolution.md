@@ -59,6 +59,13 @@ not a hard-coded default at the draw site.
 
 ## Palettes
 
+`load_run_theme` first calls `shared/palettes.apply_view_palettes` with the
+command name, collapsing `palettes.default` and `palettes.views` into the plain
+sequences that view draws with. The most specific setting wins: view key, view
+`default`, shared key, `palettes.default`, built-in. In the result `default` is
+set only when one palette was asked for; weekly, gantt, Excel and pit then
+colour their otherwise fixed bars and labels from it.
+
 `shared/palettes.resolve_theme_palettes` turns the `palettes:` section into
 concrete color lists (month, fiscal, group) once per run; partial overrides
 merge over palette-derived maps.

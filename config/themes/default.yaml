@@ -6,6 +6,12 @@ theme:
   version: '3.0'
   description: The default look
 
+palettes:
+  default: set3                 # all views
+  views:                         # optional overrides
+    timeline: rdylgn              # one palette for this view
+    weekly: { month: Pastel1 }   # override only the month tints
+
 fonts:
   # [text]
   family: SofiaSansExtraCondensed-Regular
@@ -55,7 +61,7 @@ timescale:
   primary:
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy } }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 16} }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
     - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
@@ -97,6 +103,7 @@ durations:
   icon_size: 10.0
   dates: { show_start: true, show_end: true }
   number_duration_icons: Sans-Filled-Circle
+  bar_rows: 2
 
 weekly:
   bar_corner_radius: 2
@@ -122,7 +129,7 @@ blockplan:
   unmatched_lane_name: Other
   label_column_ratio: 0.05
   lane_label_align_h: end
-  lane_split_ratio: 0.5
+  lane_split_ratio: 0.75
   duration_row_gap: 5
 
 gantt:

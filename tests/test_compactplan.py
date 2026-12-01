@@ -16,6 +16,7 @@ from config.config import ICON_SETS, create_calendar_config, setfontsizes
 from renderers.duration_bar import bar_appearance
 from shared.duration_bar import bar_height
 from shared.number_icons import number_duration_icons
+from shared.palettes import effective_palettes
 from shared.span import Span
 from visualizers.compactplan.layout import CompactPlanLayout
 from visualizers.compactplan.renderer import CompactPlanRenderer
@@ -942,7 +943,7 @@ def test_a_matching_fill_rule_colors_the_bar(tmp_path):
         [_fill_rule({"priority_min": 4}, "#aa0000")],
     )
 
-    palette_color = renderer._config.theme_v3.palettes.event[0]
+    palette_color = effective_palettes(renderer._config.theme_v3.palettes).event[0]
     assert _bar_fills(renderer) == {"#aa0000", palette_color}
 
 

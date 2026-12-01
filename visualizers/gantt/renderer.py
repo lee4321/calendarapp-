@@ -64,6 +64,7 @@ from shared import style_trace
 from shared.date_utils import visible_days
 from shared.day_classifier import classify_day
 from shared.holidays import resolve_day_styles
+from shared.palettes import bar_group_colors
 from shared.rule_engine import StyleEngine, StyleResult
 from shared.span import Frame, Span, paginate
 from visualizers.gantt.bars import (
@@ -199,6 +200,7 @@ class GanttRenderer(BaseSVGRenderer):
         self._style_engine = StyleEngine(_gantt_style_rules(config))
 
         rows = build_rows(events, config)
+        self._bar_group_colors = bar_group_colors(config, [r.event for r in rows], db)
         columns = resolve_columns(config)
 
         self._log_hidden_holidays(config, start, end, days, db)
@@ -1104,6 +1106,9 @@ class GanttRenderer(BaseSVGRenderer):
             return str(style.fill_color)
         if event.color:
             return str(event.color)
+        group_color = getattr(self, "_bar_group_colors", {}).get((event.resource_group or "").strip())
+        if group_color:
+            return group_color
         return self._tk("box:duration").get("fill") or config.theme_v3.boxes.duration.fill
 
     def _log_hidden_holidays(

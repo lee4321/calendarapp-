@@ -9,7 +9,7 @@ Creates highly customizable calendars with events from a SQLite database.
 
 from __future__ import annotations
 
-__version__ = "26.11.30.0"
+__version__ = "26.12.01.0"
 
 import logging
 import sys
@@ -626,7 +626,7 @@ def run(argv: list[str] | None = None) -> int:
         _ebp_db = _open_calendar_db(args.database)
         _ebp_config = create_calendar_config()
         try:
-            load_run_theme(_ebp_config, getattr(args, "theme", None))
+            load_run_theme(_ebp_config, getattr(args, "theme", None), args.command)
         except ThemeError as e:
             logger.error(str(e))
             return 2
@@ -676,7 +676,7 @@ def run(argv: list[str] | None = None) -> int:
 
     try:
         # The theme loads first, so every command-line option below beats it.
-        load_run_theme(config, getattr(args, "theme", None))
+        load_run_theme(config, getattr(args, "theme", None), args.command)
 
         # Validate database and load paper sizes
         db = _open_calendar_db(args.database)

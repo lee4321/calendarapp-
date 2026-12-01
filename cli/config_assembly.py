@@ -383,7 +383,7 @@ def _apply_text_options(args: Namespace, config: CalendarConfig) -> None:
         config.theme_v3.watermark.image = replace_template_vars(config, config.theme_v3.watermark.image)
 
 
-def load_run_theme(config: CalendarConfig, name: str | None) -> None:
+def load_run_theme(config: CalendarConfig, name: str | None, view: str | None = None) -> None:
     """Load the run's theme (``default`` unless *name* is given) into *config*.
 
     The theme is loaded before any command-line option is applied, so an
@@ -395,8 +395,9 @@ def load_run_theme(config: CalendarConfig, name: str | None) -> None:
     """
     from config.config import parse_length_to_points
     from config.theme_loader import load_theme
+    from shared.palettes import apply_view_palettes
 
-    config.theme_v3 = load_theme(name or "default")
+    config.theme_v3 = apply_view_palettes(load_theme(name or "default"), view)
     margin = config.theme_v3.layout.margin
     sides = {"left": "margin_left", "right": "margin_right", "top": "margin_top", "bottom": "margin_bottom"}
     for side, attr in sides.items():

@@ -2,10 +2,10 @@
 """Build a working calendar.db from the SQL scripts and sample data in the repo.
 
 A fresh clone has no database (``calendar.db`` is gitignored).  This builds
-one with the schema, the named colors, the paper sizes, the icon set and the glyph groups,
-and imports the sample events.  Pattern tiles and palettes are not in the
-repo; load your own with ``importers/import_patterns.py`` and the palette
-commands.
+one with the schema, the named colors, the paper sizes, the icon set, the glyph
+groups and the palettes in ``importers/palettes.txt`` (the built-in themes name
+some of them), and imports the sample events.  Pattern tiles are not in the
+repo; load your own with ``importers/import_patterns.py``.
 
 Usage:
     uv run python tools/db/build_db.py                 # ./calendar.db (refuses to overwrite)
@@ -30,6 +30,9 @@ SQL_SCRIPTS = ("create.calendar.db.sql", "load.colors.sql", "load.papersizes.sql
 SAMPLE_EVENTS = (ROOT / "importers" / "sample_data.csv", ROOT / "importers" / "nimbuspay_modernization.csv")
 
 
+#: One ``name<TAB>colour, colour, ...`` line per named palette.
+PALETTES_FILE = ROOT / "importers" / "palettes.txt"
+
 #: SVG tiles used to fill the ``patterns`` table of test databases.
 TEST_PATTERNS_DIR = ROOT / "testdb" / "patterns"
 
@@ -42,6 +45,15 @@ def load_patterns(path: Path, folder: Path = TEST_PATTERNS_DIR) -> int:
     return len(rows)
 
 
+def load_palettes(path: Path, source: Path = PALETTES_FILE) -> int:
+    """Insert every palette listed in ``source`` into ``path``'s palettes table."""
+    lines = source.read_text(encoding="utf-8").splitlines()
+    rows = [tuple(part.strip() for part in line.split("\t", 1)) for line in lines if line.strip()]
+    with sqlite3.connect(path) as conn:
+        conn.executemany("INSERT INTO palettes (name, palette) VALUES (?, ?)", rows)
+    return len(rows)
+
+
 def build(path: Path, *, events: bool = True, patterns: Path | None = None) -> Path:
     """Create the database at ``path`` (which must not exist).
 
@@ -50,6 +62,7 @@ def build(path: Path, *, events: bool = True, patterns: Path | None = None) -> P
     with sqlite3.connect(path) as conn:
         for script in SQL_SCRIPTS:
             conn.executescript((SQL_DIR / script).read_text(encoding="utf-8"))
+    load_palettes(path)
     from tools.db.create_glyphs import DEFAULT_SEED, create_glyphs, load_seed
 
     create_glyphs(path, load_seed(DEFAULT_SEED))

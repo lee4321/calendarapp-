@@ -973,15 +973,23 @@ lines:
     # [one of: straight | curve]
     route: straight
 palettes:
-  # [text or a list of text]
-  month: colorblind1
-  # [text or a list of text]
-  fiscal: paired
-  # [text or a list of text]
-  group: pastel1
-  # Cycled over durations that carry no colour of their own.
-  # [text or a list of text]
-  event: [lightskyblue, gold, tomato, springgreen, plum, khaki]
+  # The one setting for every view: used by month, fiscal, group and event wherever they are unset,
+  # and colours weekly, gantt and Excel bars and pit labels.
+  # [text or a list of text (may be left unset)]
+  default: null
+  # Unset (and no ``default``): colorblind1.
+  # [text or a list of text (may be left unset)]
+  month: null
+  # Unset (and no ``default``): paired.
+  # [text or a list of text (may be left unset)]
+  fiscal: null
+  # Unset (and no ``default``): pastel1.
+  # [text or a list of text (may be left unset)]
+  group: null
+  # Cycled over durations that carry no colour of their own.  Unset (and no ``default``):
+  # lightskyblue, gold, tomato, springgreen, plum, khaki.
+  # [text or a list of text (may be left unset)]
+  event: null
   # Fills for timeline / pit callout labels.
   # [text or a list of text]
   label: Pastel1
@@ -996,6 +1004,179 @@ palettes:
   # Ink for hash patterns drawn in day boxes.
   # [text]
   hash_lines: black
+  # Overrides for one view; they beat every shared key above.
+  views:
+    # [text or a list of text or a block (may be left unset)]
+    weekly:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    mini_calendar:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    candybar:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    timeline:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    pit:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    compact_plan:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    blockplan:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    gantt:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
+    # [text or a list of text or a block (may be left unset)]
+    excelblockplan:  # unset by default; the block below shows its keys
+      # Used for every sequence below that this view does not set itself.
+      # [text or a list of text (may be left unset)]
+      default: null
+      # [text or a list of text (may be left unset)]
+      month: null
+      # [text or a list of text (may be left unset)]
+      fiscal: null
+      # [text or a list of text (may be left unset)]
+      group: null
+      # [text or a list of text (may be left unset)]
+      event: null
+      # [a mapping]
+      month_colors: {}
+      # [a mapping]
+      fiscal_period_colors: {}
+      # [a list of text]
+      group_colors: []
 timescale:
   axis:
     # [true | false]

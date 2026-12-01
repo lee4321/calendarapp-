@@ -45,7 +45,7 @@ from shared.day_classifier import classify_day
 from shared.duration_bar import BarStyle, bar_height, row_sizes
 from shared.fiscal_renderer import get_fiscal_period_color
 from shared.item_order import sort_events
-from shared.palettes import resolve_theme_palettes
+from shared.palettes import bar_group_colors, resolve_theme_palettes
 from shared.rule_engine import DayContext, StyleEngine, StyleResult
 
 if TYPE_CHECKING:
@@ -280,6 +280,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         self._registered_pattern_ids = set()
         self._load_icon_svg_cache(db)
         resolve_theme_palettes(config, db)
+        self._bar_group_colors = bar_group_colors(config, [e for e in event_objects if e.is_duration], db)
         self._populate_tokens(config)
         if hasattr(self, "_period_label_cache"):
             del self._period_label_cache
@@ -1373,6 +1374,13 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
                 return list(wanted)
         return None
 
+    def _duration_fill(self, config: CalendarConfig, event: Event) -> str:
+        """The bar's colour when no style rule gives one."""
+        groups: dict[str, str] = getattr(self, "_bar_group_colors", {})
+        if not groups:
+            return config.theme_v3.boxes.duration.fill
+        return event.color or groups.get((event.resource_group or "").strip(), config.theme_v3.boxes.duration.fill)
+
     def _place_duration(
         self,
         config: CalendarConfig,
@@ -1405,7 +1413,7 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
 
         rule = StyleEngine(_weekly_style_rules(config)).evaluate_event(t)
         appearance = dimmed(
-            bar_appearance(config, rule, config.theme_v3.boxes.duration.fill),
+            bar_appearance(config, rule, self._duration_fill(config, t)),
             _status_opacity(getattr(t, "status", None)),
         )
         radius = config.theme_v3.weekly.bar_corner_radius
