@@ -2126,3 +2126,47 @@ def test_hide_weekends_leaves_saturday_and_sunday_off_the_axis_bands(tmp_path):
 
     assert "Sa" in labels(shown) and "Su" in labels(shown)
     assert labels(hidden) and "Sa" not in labels(hidden) and "Su" not in labels(hidden)
+
+
+@pytest.mark.parametrize("side", ["primary", "secondary", "both"])
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_duration_bars_stop_short_of_the_timebands(tmp_path, orientation, side):
+    config = _base_config(tmp_path / "bars_vs_bands.svg")
+    set_orientation(config, orientation)
+    bands = [{"unit": "month", "row_height": 30}, {"unit": "date", "row_height": 30}]
+    set_bands(config, primary=bands, secondary=bands)
+    # Bars split across both sides when the callouts do and they are "opposite".
+    timeline = {"label_side": "both", "duration_side": "opposite"} if side == "both" else {"duration_side": side}
+    update_theme(config, timeline=timeline)
+    drawn: list[tuple[float, float]] = []
+
+    class _SpyRenderer(TimelineRenderer):
+        def _draw_duration(self, config, item, frame, limit=None):
+            near, thickness, sign = self._duration_bar_across(config, item, frame)
+            far = near + sign * thickness
+            if self._duration_fits(abs(far - frame.cross), limit):
+                drawn.append((min(near, far), max(near, far)))
+            super()._draw_duration(config, item, frame, limit)
+
+        def _render_content(self, config, coordinates, events, db):
+            self.area = coordinates["TimelineArea"]
+            return super()._render_content(config, coordinates, events, db)
+
+    # Far more concurrent bars than either side has lanes for.
+    events = [{"Task_Name": f"Task {i}", "Start": "20260201", "End": "20260501"} for i in range(60)]
+    renderer = _SpyRenderer()
+    renderer.render(config, TimelineLayout().calculate(config), events, _DummyDB())
+
+    area_x, area_y, area_w, area_h = renderer.area
+    start, size = (area_x, area_w) if orientation == "vertical" else (area_y, area_h)
+    scale = renderer._axis_scale
+    assert scale is not None
+    frame = (_vframe if orientation == "vertical" else _hframe)(
+        arrow.get("20260101", "YYYYMMDD"), arrow.get("20260630", "YYYYMMDD"), 0.0, 1.0, 0.0
+    )
+    inner_lo = start + scale.edge_low(frame)
+    inner_hi = start + size - scale.edge_high(frame)
+    assert scale.edge_low(frame) > 0 and scale.edge_high(frame) > 0
+    assert drawn
+    assert min(lo for lo, _ in drawn) >= inner_lo - 1e-6
+    assert max(hi for _, hi in drawn) <= inner_hi + 1e-6
