@@ -111,6 +111,12 @@ weekly:
 
 mini_calendar:
   show_adjacent: false
+  grid_lines: true
+  month_outline: 
+    color: grey
+    width: 0.5
+    linecap: round
+
 
 candybar:
   weeknum_col_ratio: 1.0
