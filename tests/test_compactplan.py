@@ -314,7 +314,7 @@ def test_overlapping_durations_go_to_different_rows(tmp_path):
     span = Span(visible, 0.0, 500.0)
     color_map = {"Team1": "#92d050"}
 
-    placed = renderer._place_durations([d1, d2], color_map, span, config, axis_y=100.0)
+    placed = renderer._place_durations([d1, d2], {}, color_map, span, config, axis_y=100.0)
 
     assert len(placed) == 2
     assert placed[0].row_y != placed[1].row_y
@@ -335,7 +335,7 @@ def test_non_overlapping_durations_share_row(tmp_path):
     span = Span(visible, 0.0, 500.0)
     color_map = {"Team1": "#92d050"}
 
-    placed = renderer._place_durations([d1, d2], color_map, span, config, axis_y=100.0)
+    placed = renderer._place_durations([d1, d2], {}, color_map, span, config, axis_y=100.0)
 
     assert len(placed) == 2
     assert placed[0].row_y == placed[1].row_y
@@ -669,6 +669,40 @@ def test_a_bar_records_the_palette_color_of_its_group(tmp_path):
     assert (note.assigned_color, note.color_source) == ("#0a0b0c", "group palette")
     # ...the same color the bar was drawn in on the chart.
     assert _bar_fills(renderer) == {"#0a0b0c"}
+
+
+def test_bars_take_one_color_per_wbs_group_over_their_own_and_resource_colors(tmp_path):
+    renderer, _, _ = _render(
+        tmp_path,
+        [
+            _dur("First", "20260309", "20260313", group="A", color="#abcdef") | {"WBS": "1.1.1"},
+            _dur("Sibling", "20260316", "20260320", group="B") | {"WBS": "1.1.2"},
+            _dur("Other", "20260317", "20260320", group="A", color="#abcdef") | {"WBS": "2.1.1"},
+            _dur("Loose", "20260323", "20260327", group="A"),
+        ],
+        compactplan_palette=["#0000aa", "#0000bb", "#0000cc"],
+    )
+
+    notes = _notes(renderer)
+    drawn = {name: (note.assigned_color, note.color_source) for name, note in notes.items()}
+    assert drawn == {
+        "First": ("#0000aa", "wbs group"),
+        "Sibling": ("#0000aa", "wbs group"),
+        "Other": ("#0000bb", "wbs group"),
+        "Loose": ("#0000cc", "group palette"),
+    }
+    assert _names_by_color_rank(renderer) == ["First", "Sibling", "Other", "Loose"]
+
+
+def test_a_style_rule_fill_wins_over_the_wbs_group_color(tmp_path):
+    renderer, _, _ = _render(
+        tmp_path,
+        [_dur("Urgent", "20260309", "20260320") | {"Priority": 5, "WBS": "1.1"}],
+        theme_style_rules=[_fill_rule({"priority": 5}, "#aa0000", name="urgent")],
+    )
+
+    note = _notes(renderer)["Urgent"]
+    assert (note.assigned_color, note.color_source) == ("#aa0000", "style rule")
 
 
 def test_a_style_rule_is_recorded_as_the_bars_source(tmp_path):
