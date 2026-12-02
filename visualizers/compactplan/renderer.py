@@ -42,6 +42,7 @@ from shared.item_order import sort_events
 from shared.palettes import event_colors
 from shared.rule_engine import StyleEngine, StyleResult
 from shared.span import Frame, Span
+from shared.wbs_filter import wbs_group, wbs_group_colors, wbs_sort_key
 
 # Clear space kept after a milestone label before the next one may share
 # its lane, and the label line height as a multiple of the font size.
@@ -94,6 +95,7 @@ class _PlacedDuration:
     appearance: BarAppearance | None = None
     rows: int = 1
     height: float = 0.0
+    wbs_grouped: bool = False  # True when the bar has a WBS group color
 
     @property
     def top(self) -> float:
@@ -169,18 +171,26 @@ class CompactPlanRenderer(BaseSVGRenderer):
         self._load_icon_svg_cache(db)
 
         self._style_engine = StyleEngine(_resolve_style_rules(config))
-        group_color_map = self._assign_group_colors(evt_objects, event_colors(config.theme_v3, db, "steelblue"))
         durations = [e for e in evt_objects if e.is_duration and not e.milestone]
+        palette = event_colors(config.theme_v3, db, "steelblue")
+        wbs_depth = int(config.theme_v3.durations.wbs_group_depth)
+        wbs_colors = wbs_group_colors([e for e in durations if (e.wbs or "").strip()], wbs_depth, palette)
+        # Bars outside every WBS group fall back to their resource group, whose
+        # palette slots follow the WBS groups' so the two do not start alike.
+        ungrouped = [e for e in durations if wbs_group(e.wbs, wbs_depth) not in wbs_colors]
+        group_color_map = self._assign_group_colors(ungrouped, palette, len(wbs_colors))
         milestones = [e for e in evt_objects if e.milestone]
         self._note_visible_days(day.strftime("%Y%m%d") for day in visible_days)
 
-        placed = self._place_durations(durations, group_color_map, span, config, axis_y)
+        placed = self._place_durations(durations, wbs_colors, group_color_map, span, config, axis_y)
         # The color key lists the rule colors a bar took, in rule order, then
-        # the group palette's -- the order the details' color_rank sorts by.
+        # the WBS groups' in WBS order, then the resource group palette's -- the order the details' color_rank sorts by.
         used_rules = {p.style.fill_source for p in placed if p.style is not None and p.style.fill_color}
         for rule_name, rule_color in self._style_engine.event_fills():
             if rule_name in used_rules:
                 self._note_color(rule_color, rule_name, "style rule")
+        for group in sorted(wbs_colors, key=wbs_sort_key):
+            self._note_color(wbs_colors[group], group, "wbs group")
         for group, group_color in group_color_map.items():
             self._note_color(group_color, group or "(no group)", "group palette")
         milestone_lanes = self._place_milestone_labels(milestones, span, config, area_x + area_w)
@@ -314,6 +324,8 @@ class CompactPlanRenderer(BaseSVGRenderer):
             return
         if p.style is not None and p.style.fill_color:
             source = "style rule"
+        elif p.wbs_grouped:
+            source = "wbs group"
         elif p.event.color:
             source = "event color"
         else:
@@ -353,14 +365,17 @@ class CompactPlanRenderer(BaseSVGRenderer):
                 mark("bar", axis.color, "axis"), str(config.theme_v3.compact_plan.legend_axis_text or "timeline")
             )
 
-    def _assign_group_colors(self, events: list[Event], palette: list[str]) -> dict[str, str]:
+    def _assign_group_colors(self, events: list[Event], palette: list[str], first_slot: int = 0) -> dict[str, str]:
         groups = sorted({(e.resource_group or "").strip() for e in events if e.is_duration and not e.milestone})
-        return {g: palette[i % len(palette)] for i, g in enumerate(groups)}
+        return {g: palette[(first_slot + i) % len(palette)] for i, g in enumerate(groups)}
 
-    def _assign_bar_color(self, evt: Event, group_color_map: dict[str, str]) -> str:
-        """A bar's default color: its own ``Color``, else its resource
-        group's palette color.  A style rule's fill layers over either.
+    def _assign_bar_color(self, evt: Event, wbs_color: str | None, group_color_map: dict[str, str]) -> str:
+        """A bar's default color: its WBS group's palette color, else its own
+        ``Color``, else its resource group's palette color.  A style rule's
+        fill layers over any of them.
         """
+        if wbs_color:
+            return wbs_color
         group = (evt.resource_group or "").strip()
         return evt.color or group_color_map.get(group, "steelblue")
 
@@ -371,6 +386,7 @@ class CompactPlanRenderer(BaseSVGRenderer):
     def _place_durations(
         self,
         durations: list[Event],
+        wbs_colors: dict[str, str],
         group_color_map: dict[str, str],
         span: Span,
         config: CalendarConfig,
@@ -408,7 +424,8 @@ class CompactPlanRenderer(BaseSVGRenderer):
             continues = x2_raw > timeline_x_end
             x2 = min(x2_raw, timeline_x_end)
 
-            color = self._assign_bar_color(evt, group_color_map)
+            wbs_color = wbs_colors.get(wbs_group(evt.wbs, int(config.theme_v3.durations.wbs_group_depth)))
+            color = self._assign_bar_color(evt, wbs_color, group_color_map)
             _style_engine = getattr(self, "_style_engine", None)
             _sr = _style_engine.evaluate_event(evt) if _style_engine is not None else None
             if _sr is not None and _sr.fill_color:
@@ -436,6 +453,7 @@ class CompactPlanRenderer(BaseSVGRenderer):
                 _PlacedDuration(
                     event=evt,
                     color=color,
+                    wbs_grouped=wbs_color is not None,
                     x1=x1,
                     x2=x2,
                     row_y=axis_y,

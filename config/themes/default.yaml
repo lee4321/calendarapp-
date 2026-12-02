@@ -104,6 +104,7 @@ durations:
   dates: { show_start: true, show_end: true }
   number_duration_icons: Sans-Filled-Circle
   bar_rows: 2
+  wbs_group_depth: 1
 
 weekly:
   bar_corner_radius: 2
