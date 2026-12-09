@@ -668,6 +668,12 @@ class BaseSVGRenderer(ABC):
         if config.shrink_to_content:
             self._shrink_drawing_to_content(coordinates)
 
+        # A paginating view knows its page total before page 1's chrome is
+        # drawn, so "[page] of [pages]" reads right on every page.
+        self._extra_page_count = 0
+        self._page_number = 1
+        self._page_total = max(1, int(self._count_pages(config, coordinates, events, db)))
+
         # Render watermarks (under content)
         if config.theme_v3.watermark.text:
             self._render_text_watermark(config)
@@ -692,14 +698,78 @@ class BaseSVGRenderer(ABC):
 
         # What the chart could not show goes into the run's details
         # document, beside everything else it drew.
+        self.details_record.page_count = 1 + getattr(self, "_extra_page_count", 0)
         self._write_run_details(config, db)
 
         return VisualizationResult(
             output_path=config.outputfile,
-            page_count=1,
+            page_count=1 + getattr(self, "_extra_page_count", 0),
             event_count=len(events),
             overflow_count=overflow_count,
         )
+
+    # =========================================================================
+    # Continuation pages
+    # =========================================================================
+
+    def _count_pages(
+        self,
+        config: CalendarConfig,
+        coordinates: CoordinateDict,
+        events: list,
+        db: CalendarDB,
+    ) -> int:
+        """How many pages this run writes, decided before any page is drawn.
+
+        One unless a view paginates.  A view that does overrides this, plans
+        its pages here and keeps the plan for ``_render_content`` to reuse.
+        """
+        return 1
+
+    @staticmethod
+    def _page_output_path(output_path: str, page_number: int) -> str:
+        """``chart.svg`` → ``chart_p2.svg``: where continuation page *page_number* is saved.
+
+        Unpadded on purpose: ``visualizers/sheets.py`` zero-pads its own page
+        numbers, but the Gantt was specified as ``_p2``/``_p3``.
+        """
+        if output_path.lower().endswith(".svg"):
+            return f"{output_path[:-4]}_p{page_number}.svg"
+        return f"{output_path}_p{page_number}.svg"
+
+    def _begin_continuation_page(self, config: CalendarConfig, coordinates: CoordinateDict, page_number: int) -> None:
+        """Start continuation page *page_number* as its own document with page 1's chrome.
+
+        The caller keeps page 1's drawing and puts it back once every
+        continuation page is saved: the base class saves page 1.
+        """
+        self._page_number = page_number
+        self._drawing = self._create_drawing(config)
+        self._content_bbox_svg = None
+        self._add_desc(config)
+        self._inject_css()
+        if config.theme_v3.watermark.text:
+            self._render_text_watermark(config)
+        if config.theme_v3.watermark.image:
+            self._render_image_watermark(config)
+        self._render_decorations(config, coordinates)
+
+    def _save_continuation_page(self, config: CalendarConfig, page_number: int) -> None:
+        """Save the drawing as continuation page *page_number* and count it."""
+        self.drawing.save_svg(self._page_output_path(config.outputfile, page_number))
+        self._extra_page_count = getattr(self, "_extra_page_count", 0) + 1
+
+    def _page_text(self, text: str) -> str:
+        """*text* with ``[page]`` and ``[pages]`` filled in for the page being drawn.
+
+        Config assembly leaves both untouched (the page total is unknown
+        then); they are filled in here, as each page's chrome is drawn.
+        """
+        if not text or "[page" not in text:
+            return text
+        number = getattr(self, "_page_number", 1)
+        total = max(number, getattr(self, "_page_total", 1))
+        return text.replace("[pages]", str(total)).replace("[page]", str(number))
 
     # =========================================================================
     # Drawing creation and metadata
@@ -871,7 +941,8 @@ class BaseSVGRenderer(ABC):
         Args:
             config: Calendar configuration with watermark settings
         """
-        if not config.theme_v3.watermark.text:
+        text = self._page_text(config.theme_v3.watermark.text)
+        if not text:
             return
 
         from config.config import get_font_path
@@ -894,7 +965,7 @@ class BaseSVGRenderer(ABC):
         transform_parts: list[str] = []
 
         if resize_mode == "stretch":
-            text_width = string_width(config.theme_v3.watermark.text, font_path, base_size)
+            text_width = string_width(text, font_path, base_size)
             upm, ascender, descender = get_font_metrics(font_path)
             text_height = max(1.0, (ascender - descender) * (base_size / upm))
             if text_width <= 0:
@@ -921,7 +992,7 @@ class BaseSVGRenderer(ABC):
             # fit mode: keep glyph proportions and fit width using base_size as
             # the ceiling (paper-size aware via setfontsizes/config).
             font_size = shrinktext(
-                config.theme_v3.watermark.text,
+                text,
                 span_w * 0.98,
                 font_path,
                 base_size,
@@ -937,7 +1008,7 @@ class BaseSVGRenderer(ABC):
         self._draw_text(
             waterX,
             waterY,
-            config.theme_v3.watermark.text,
+            text,
             _wm_ts.font,
             font_size,
             fill=_wm_ts.color,
@@ -1612,7 +1683,7 @@ class BaseSVGRenderer(ABC):
                 self._draw_text(
                     x_fn(X, width),
                     Y + (height * 0.8),
-                    getattr(config, f"{prefix}_text"),
+                    self._page_text(getattr(config, f"{prefix}_text")),
                     _ts.font,
                     getattr(config, f"{prefix}_font_size"),
                     fill=_ts.color,

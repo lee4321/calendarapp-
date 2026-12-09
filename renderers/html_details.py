@@ -396,7 +396,10 @@ def _metadata(
     command = getattr(config, "command_line", "")
     if command:
         lines.append(f"<li><strong>Command:</strong> <code>{escape_text(command)}</code></li>")
-    files = [_file_link(run_paths.main.name)]
+    pages = max(1, int(getattr(record, "page_count", 1)))
+    if pages > 1:
+        lines.append(f"<li><strong>Pages:</strong> {pages}</li>")
+    files = [_file_link(run_paths.page(number).name) for number in range(1, pages + 1)]
     if config.theme_v3.details.csv.enable:
         files.append(_file_link(run_paths.csv.name))
     lines += [f"<li><strong>Files:</strong> {' · '.join(files)}</li>", "</ul>"]

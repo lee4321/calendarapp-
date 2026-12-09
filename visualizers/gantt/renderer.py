@@ -111,14 +111,8 @@ _HOLIDAY_FLAG_GAP = 1.0
 
 
 def _page_output_path(output_path: str, page_number: int) -> str:
-    """``chart.svg`` → ``chart_p2.svg`` (answer 12).
-
-    Unpadded on purpose: ``visualizers/sheets.py`` zero-pads its own page
-    numbers, but the Gantt was specified as ``_p2``/``_p3``.
-    """
-    if output_path.lower().endswith(".svg"):
-        return f"{output_path[:-4]}_p{page_number}.svg"
-    return f"{output_path}_p{page_number}.svg"
+    """``chart.svg`` → ``chart_p2.svg``; see ``BaseSVGRenderer._page_output_path``."""
+    return BaseSVGRenderer._page_output_path(output_path, page_number)
 
 
 def _gantt_style_rules(config: CalendarConfig) -> list:
@@ -190,63 +184,58 @@ class GanttRenderer(BaseSVGRenderer):
         self._populate_tokens(config)
         self._load_icon_svg_cache(db)
 
-        start, end = self._range(config)
-        days = visible_days(start, end, int(config.weekend_style))
-        if not days:
+        plan = getattr(self, "_page_plan", None) or self._paginate(config, coordinates, events)
+        self._page_plan = None
+        if plan is None:
             return 0, []
+        days, rows, pages = plan
 
         self._ensure_details_record(events)
         self._extra_page_count = 0
+        self._page_total = len(pages)
         self._style_engine = StyleEngine(_gantt_style_rules(config))
 
-        rows = build_rows(events, config)
         self._bar_group_colors = bar_group_colors(config, [r.event for r in rows], db)
         columns = resolve_columns(config)
 
+        start, end = self._range(config)
         self._log_hidden_holidays(config, start, end, days, db)
         self._note_visible_days(day.strftime("%Y%m%d") for day in days)
         self._chart_days = days
 
-        pages = self._plan_pages(config, coordinates, rows, days)
         self._build_link_graph(config, rows, pages)
         page_one_drawing = self._drawing
 
         for page in pages:
             if not page.is_first:
-                # Each continuation page is its own document with the same
-                # chrome, following the details-page pattern in mini.
-                self._drawing = self._create_drawing(config)
-                self._content_bbox_svg = None
-                self._add_desc(config)
-                self._inject_css()
-                if config.theme_v3.watermark.text:
-                    self._render_text_watermark(config)
-                if config.theme_v3.watermark.image:
-                    self._render_image_watermark(config)
-                self._render_decorations(config, coordinates)
+                self._begin_continuation_page(config, coordinates, page.number)
 
             self._draw_page(config, coordinates, page, rows, columns, days, db)
 
             if not page.is_first:
-                self.drawing.save_svg(_page_output_path(config.outputfile, page.number))
-
-        self._extra_page_count = len(pages) - 1
+                self._save_continuation_page(config, page.number)
 
         # The base class saves whatever is in _drawing as page 1.
         self._drawing = page_one_drawing
+        self._page_number = 1
 
         return 0, []
 
-    def render(self, config, coordinates, events, db):
-        """Render, reporting every page written.
+    def _paginate(self, config: CalendarConfig, coordinates: CoordinateDict, events: list):
+        """The visible days, the ordered rows and the page plan; None when no day is visible."""
+        if coordinates.get("GanttArea") is None:
+            return None
+        start, end = self._range(config)
+        days = visible_days(start, end, int(config.weekend_style))
+        if not days:
+            return None
+        rows = build_rows(events, config)
+        return days, rows, self._plan_pages(config, coordinates, rows, days)
 
-        The base class saves page 1 and counts it; the chart's
-        continuation pages are written during ``_render_content`` and
-        added here, so ``page_count`` matches the number of pages produced.
-        """
-        result = super().render(config, coordinates, events, db)
-        result.page_count += getattr(self, "_extra_page_count", 0)
-        return result
+    def _count_pages(self, config, coordinates, events, db) -> int:
+        """Plan the pages before page 1's chrome is drawn, and keep the plan."""
+        self._page_plan = self._paginate(config, coordinates, events)
+        return len(self._page_plan[2]) if self._page_plan else 1
 
     def _plan_pages(
         self,

@@ -43,6 +43,10 @@ def replace_template_vars(config: CalendarConfig, text: str) -> str:
         [enddate]   — config.adjustedend   (last rendered calendar day)
         [events]    — config.events        (database path description)
 
+    ``[page]`` and ``[pages]`` are left untouched here: the page total is
+    not known until the view plans its pages, so the renderer fills them
+    in as it draws each page (``BaseSVGRenderer._page_text``).
+
     Called by:
         _apply_text_options() — which is itself called from run() after
         calc_calendar_range() has resolved the adjusted date boundaries.

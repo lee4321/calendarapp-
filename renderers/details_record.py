@@ -414,6 +414,8 @@ class DetailsRecord:
         self.holiday_icons: dict[str, list[IconUse]] = {}
         self.exceptions: list[DetailsException] = []
         self.visible_daykeys: list[str] = []
+        #: Pages the run wrote: page 1 plus any continuation pages.
+        self.page_count: int = 1
         for event in events:
             self.add_event(event)
 

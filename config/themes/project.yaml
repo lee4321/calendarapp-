@@ -1,0 +1,178 @@
+# The default theme.  A theme may state anything and omit the rest: every value not
+# written here is the schema default (config/theme_schema.py).  See
+# config/themes/demonstration.yaml for every supported key and its allowed values.
+theme:
+  name: Default
+  version: '3.0'
+  description: The default look
+
+palettes:
+  default: 12CB5                 # all views
+  views:                         # optional overrides
+    timeline: rdylgn              # one palette for this view
+    weekly: { month: Pastel1 }   # override only the month tints
+
+fonts:
+  # [text]
+  family: SofiaSansExtraCondensed-Regular
+
+text:
+  # Text on a duration bar takes black or white, whichever reads on the bar.
+  event_name: { size: 10, color: auto }
+  event_notes: { size: 9, color: auto }
+  duration_date: { color: auto }
+  duration_wbs: { color: auto }
+
+  week_number:
+    size: 14
+    color: '#888888'
+
+  caption:
+    size: 14
+    color: grey
+
+  label:
+    size: 14
+    color: grey
+
+fiscal:
+  year_start_month: 2
+  week_start: 0
+
+lines:
+  axis: { color: lightgrey, width: 1.75, opacity: 0.9 }
+  dependency: { color: navy, width: 1.0, opacity: 0.85, marker_end: arrow-head, marker_end_size: 6.0 }
+
+today:
+  show: true
+  label: Today
+
+boxes:
+  duration: { fill: lightsteelblue, stroke: black, stroke_width: 1.0, stroke_opacity: 0.9 }
+  band:
+    stroke: grey
+    stroke_width: 0.5
+
+# One timescale for every view.  Primary rows sit above the content (or on the
+# axis's primary side); secondary rows mirror them below.
+timescale:
+  heading_align: end
+  axis: { hide_weekends: true }
+  primary:
+#    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
+#    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12} }
+    - { unit: dow,            label: DoW,            format: dd,              height: 10 }
+    - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
+    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
+  secondary:
+    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
+    - { unit: date,           label: Date,           format: D,               height: 10 }
+    - { unit: dow,            label: DoW,            format: dd,              height: 10 }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12 } }
+#    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
+#    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
+
+holidays:
+  federal: { color: red, opacity: 0.25, icon: flag-duotone }
+  company: { color: green, opacity: 0.25 }
+  weekend: { color: grey, opacity: 0.15 }
+
+# Event colours by resource group.
+style_rules:
+  - { name: resource group a, apply_to: [box:event, box:duration], select: { resource_group: a }, style: { fill: black } }
+  - { name: resource group b, apply_to: [box:event, box:duration], select: { resource_group: b }, style: { fill: yellow } }
+  - { name: resource group c, apply_to: [box:event, box:duration], select: { resource_group: c }, style: { fill: red } }
+  - { name: resource group d, apply_to: [box:event, box:duration], select: { resource_group: d }, style: { fill: grey } }
+
+  # Weekly and mini day-box hatching.
+  - { name: start-to-start arrows, apply_to: line:dependency, select: { link_type: SS }, style: { dasharray: '2,2' } }
+  - { name: hash milestone, apply_to: box:day, select: { milestone: true }, style: { pattern: 4curvysquares, pattern_color: '#0D98BA', pattern_opacity: 0.3 } }
+  - { name: hash holiday, apply_to: box:day, select: { federal_holiday: true }, style: { pattern: doubleX, pattern_color: tomato, pattern_opacity: 0.3 } }
+  - { name: hash nonworkday, apply_to: box:day, select: { nonworkday: true }, style: { pattern: dingbat36, pattern_color: silver, pattern_opacity: 0.3 } }
+  - { name: hash release, apply_to: box:day, select: { task_name: [Release, Cutover], event_type: event }, style: { pattern: cube, pattern_color: gold, pattern_opacity: 0.20 } }
+  - { name: hash sprint, apply_to: box:day, select: { task_name: [Sprint, Freeze], event_type: duration }, style: { pattern: diagonal-stripes, pattern_color: steelblue,     pattern_opacity: 0.20 } }
+  - { name: hash complete, apply_to: box:day, select: { percent_complete: { min: 100 } }, style: { pattern: diagonal-stripes, pattern_color: mediumseagreen, pattern_opacity: 0.20 } }
+  - { name: hash urgent, apply_to: box:day, select: { notes: [urgent, blocker] }, style: { pattern: diagonal-stripes, pattern_color: orangered, pattern_opacity: 0.20 } }
+  - { name: hash phase one, apply_to: box:day, select: { wbs: '1.' }, style: { pattern: diagonal-stripes, pattern_color: lightskyblue, pattern_opacity: 0.20 } }
+  - { name: hash alice, apply_to: box:day, select: { resource_names: [Alice] }, style: { pattern: diagonal-stripes, pattern_color: mediumpurple, pattern_opacity: 0.20 } }
+  - { name: hash dev, apply_to: box:day, select: { resource_group: [dev] }, style: { pattern: diagonal-stripes, pattern_color: steelblue, pattern_opacity: 0.20 } }
+
+# ── Durations, continuation and the page ────────────────────────────────────────
+durations:
+  icon_size: 10.0
+  dates: { show_start: true, show_end: true }
+  number_duration_icons: Sans-Filled-Circle
+  bar_rows: 2
+  wbs_group_depth: 1
+
+weekly:
+  bar_corner_radius: 2
+
+mini_calendar:
+  show_adjacent: false
+  grid_lines: true
+  month_outline: 
+    color: grey
+    width: 0.5
+    linecap: round
+
+candybar:
+  weeknum_col_ratio: 1.0
+  month_shading: true
+
+timeline:
+  axis_gap: 15
+  events:
+    box_width: 115
+    box_height: 18
+    row_gap: 9
+
+compact_plan: {}
+
+blockplan:
+  show_unmatched_lane: false
+  unmatched_lane_name: Other
+  show_events: false
+  label_column_ratio: 0.05
+  lane_label_align_h: end
+  lane_split_ratio: 0.75
+  duration_row_gap: 5
+  # At most this many lanes per page; the rest continue on _p2, _p3 … over the same dates.
+  max_lanes: 5
+  # One lane per resource group in the events from 2027-02-01 on, ordered
+  # governance → platform → build → test → business → rollout.  The WBS rollup
+  # summaries carry no resource group, so they fall to the (hidden) unmatched lane.
+  swimlanes:
+    - { name: Executive Steering,     match: { resource_groups: [Executive Steering] } }
+    - { name: PMO,                    match: { resource_groups: [PMO] } }
+    - { name: Finance & Procurement,  match: { resource_groups: [Finance & Procurement] } }
+    - { name: Legal & Compliance,     match: { resource_groups: [Legal & Compliance] } }
+    - { name: Internal Audit,         match: { resource_groups: [Internal Audit] } }
+    - { name: InfoSec,                match: { resource_groups: [InfoSec] } }
+    - { name: Architecture,           match: { resource_groups: [Architecture] } }
+    - { name: Infrastructure,         match: { resource_groups: [Infrastructure] } }
+    - { name: DevOps & SRE,           match: { resource_groups: [DevOps & SRE] } }
+    - { name: Release Mgmt,           match: { resource_groups: [Release Mgmt] } }
+    - { name: Data & Integration,     match: { resource_groups: [Data & Integration] } }
+    - { name: Application Dev,        match: { resource_groups: [Application Dev] } }
+    - { name: Web & Mobile Dev,       match: { resource_groups: [Web & Mobile Dev] } }
+    - { name: QA,                     match: { resource_groups: [QA] } }
+    - { name: Product & Business Ops, match: { resource_groups: [Product & Business Ops] } }
+    - { name: Customer Operations,    match: { resource_groups: [Customer Operations] } }
+    - { name: Change & Training,      match: { resource_groups: [Change & Training] } }
+    - { name: Sales & Marketing,      match: { resource_groups: [Sales & Marketing] } }
+    - { name: Service Desk & Support, match: { resource_groups: [Service Desk & Support] } }
+
+gantt:
+  header_row_height: 14.0
+  indent_per_level: 5.0
+  columns:
+    - { field: wbs,              header: WBS,       width: 0.08 }
+    - { field: name,             header: Task Name, width: 0.3, max_lines: 2, indent: true }
+    - { field: percent_complete, header: '%',       width: 0.04, align: end, format: '{:.0%}' }
+    - { field: start_date,       header: Start,     width: 0.08, date_format: dd MM/DD }
+    - { field: end_date,         header: Finish,    width: 0.08, date_format: dd MM/DD }
+    - { field: predecessors,     header: Pred,      width: 0.06, max_lines: 2 }
+    - { field: successors,       header: Succ,      width: 0.06, max_lines: 2 }
+    - { field: notes,            header: Notes,     width: 0.3, max_lines: 2, compress: true }

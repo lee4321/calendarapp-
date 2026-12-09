@@ -2032,9 +2032,16 @@ blockplan:
   lane_label_rotation: 0.0
   # [a number]
   lane_split_ratio: 0.5
+  # False hides single-day events and milestones; duration bars then fill each whole lane.
+  # [true | false]
+  show_events: true
   # Least space between duration bars in adjacent rows; unset leaves 5% of a row.
   # [a number (may be left unset)]
   duration_row_gap: 3
+  # Most swimlanes on one page; further lanes continue on more pages over the same dates. 0 = no
+  # limit.
+  # [a whole number]
+  max_lanes: 0
 gantt:
   # Share of the content width given to the task table.
   # [a number]

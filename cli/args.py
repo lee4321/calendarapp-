@@ -1470,6 +1470,8 @@ def _print_subcommand_help(subcommand: str, parser: argparse.ArgumentParser) -> 
         print("  [startdate]  First date on the calendar")
         print("  [enddate]    Last date on the calendar")
         print("  [events]     Data source description")
+        print("  [page]       This page's number (filled in as each page is drawn)")
+        print('  [pages]      Pages the run writes, e.g. --footerright "Page [page] of [pages]"')
 
     # --- Fonts and colors guidance (SVG views only — not applicable to plain-text output) ---
     if subcommand in svg_calendar_subcommands:
