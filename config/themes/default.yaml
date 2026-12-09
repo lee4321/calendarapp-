@@ -7,7 +7,7 @@ theme:
   description: The default look
 
 palettes:
-  default: set3                 # all views
+  default: 12CB5                 # all views
   views:                         # optional overrides
     timeline: rdylgn              # one palette for this view
     weekly: { month: Pastel1 }   # override only the month tints
@@ -61,7 +61,7 @@ timescale:
   primary:
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 16} }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12} }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
     - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
@@ -69,7 +69,7 @@ timescale:
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
     - { unit: date,           label: Date,           format: D,               height: 10 }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy } }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12 } }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
 
@@ -87,16 +87,16 @@ style_rules:
 
   # Weekly and mini day-box hatching.
   - { name: start-to-start arrows, apply_to: line:dependency, select: { link_type: SS }, style: { dasharray: '2,2' } }
-  - { name: hash milestone,    apply_to: box:day, select: { milestone: true },        style: { pattern: 4curvysquares, pattern_color: '#0D98BA',        pattern_opacity: 0.3 } }
-  - { name: hash holiday,      apply_to: box:day, select: { federal_holiday: true },  style: { pattern: doubleX, pattern_color: tomato,      pattern_opacity: 0.3 } }
-  - { name: hash nonworkday,   apply_to: box:day, select: { nonworkday: true },       style: { pattern: dingbat36, pattern_color: silver,      pattern_opacity: 0.3 } }
-  - { name: hash release,      apply_to: box:day, select: { task_name: [Release, Cutover], event_type: event },   style: { pattern: cube, pattern_color: gold,          pattern_opacity: 0.20 } }
-  - { name: hash sprint,       apply_to: box:day, select: { task_name: [Sprint, Freeze], event_type: duration },  style: { pattern: diagonal-stripes, pattern_color: steelblue,     pattern_opacity: 0.20 } }
-  - { name: hash complete,     apply_to: box:day, select: { percent_complete: { min: 100 } },                     style: { pattern: diagonal-stripes, pattern_color: mediumseagreen, pattern_opacity: 0.20 } }
-  - { name: hash urgent,       apply_to: box:day, select: { notes: [urgent, blocker] },                           style: { pattern: diagonal-stripes, pattern_color: orangered,      pattern_opacity: 0.20 } }
-  - { name: hash phase one,    apply_to: box:day, select: { wbs: '1.' },                                          style: { pattern: diagonal-stripes, pattern_color: lightskyblue,   pattern_opacity: 0.20 } }
-  - { name: hash alice,        apply_to: box:day, select: { resource_names: [Alice] },                            style: { pattern: diagonal-stripes, pattern_color: mediumpurple,   pattern_opacity: 0.20 } }
-  - { name: hash dev,          apply_to: box:day, select: { resource_group: [dev] },                              style: { pattern: diagonal-stripes, pattern_color: steelblue,      pattern_opacity: 0.20 } }
+  - { name: hash milestone, apply_to: box:day, select: { milestone: true }, style: { pattern: 4curvysquares, pattern_color: '#0D98BA', pattern_opacity: 0.3 } }
+  - { name: hash holiday, apply_to: box:day, select: { federal_holiday: true }, style: { pattern: doubleX, pattern_color: tomato, pattern_opacity: 0.3 } }
+  - { name: hash nonworkday, apply_to: box:day, select: { nonworkday: true }, style: { pattern: dingbat36, pattern_color: silver, pattern_opacity: 0.3 } }
+  - { name: hash release, apply_to: box:day, select: { task_name: [Release, Cutover], event_type: event }, style: { pattern: cube, pattern_color: gold, pattern_opacity: 0.20 } }
+  - { name: hash sprint, apply_to: box:day, select: { task_name: [Sprint, Freeze], event_type: duration }, style: { pattern: diagonal-stripes, pattern_color: steelblue,     pattern_opacity: 0.20 } }
+  - { name: hash complete, apply_to: box:day, select: { percent_complete: { min: 100 } }, style: { pattern: diagonal-stripes, pattern_color: mediumseagreen, pattern_opacity: 0.20 } }
+  - { name: hash urgent, apply_to: box:day, select: { notes: [urgent, blocker] }, style: { pattern: diagonal-stripes, pattern_color: orangered, pattern_opacity: 0.20 } }
+  - { name: hash phase one, apply_to: box:day, select: { wbs: '1.' }, style: { pattern: diagonal-stripes, pattern_color: lightskyblue, pattern_opacity: 0.20 } }
+  - { name: hash alice, apply_to: box:day, select: { resource_names: [Alice] }, style: { pattern: diagonal-stripes, pattern_color: mediumpurple, pattern_opacity: 0.20 } }
+  - { name: hash dev, apply_to: box:day, select: { resource_group: [dev] }, style: { pattern: diagonal-stripes, pattern_color: steelblue, pattern_opacity: 0.20 } }
 
 # ── Durations, continuation and the page ────────────────────────────────────────
 durations:
@@ -116,7 +116,6 @@ mini_calendar:
     color: grey
     width: 0.5
     linecap: round
-
 
 candybar:
   weeknum_col_ratio: 1.0
