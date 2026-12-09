@@ -1,3 +1,4 @@
+12cb5	#a3efcd, #a15ea5, #d4beeb, #4b394f, #759973, #166414, #310200, #4d6870, #8ea458, #2b204a, #fbed76, #814cd1
 accent	#7fc97f, #beaed4, #fdc086, #ffff99, #386cb0, #f0027f, #bf5b17, #666666 
 blues	#f7fbff, #deebf7, #c6dbef, #9ecae1, #6baed6, #4292c6, #2171b5, #08519c, #08306b 
 bmh	#348abd, #a60628, #7a68a6, #467821, #d55e00, #cc79a7, #56b4e9, #009e73, #f0e442, #0072b2  
