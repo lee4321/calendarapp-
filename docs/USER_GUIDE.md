@@ -340,6 +340,8 @@ In blockplan, items are first assigned to configured lanes, then rendered separa
 - Lane assignment is driven by each lane's `match` rules. Supported filters include WBS prefixes, resource groups, resource name substrings, task-name substrings, notes substrings, milestone/rollup flags, event type, and priority filters/ranges.
 - If `blockplan.lane_match_mode` is `first`, an item stops at the first matching lane. If it is `all`, the same item can appear in multiple lanes.
 - If `blockplan.show_unmatched_lane` is enabled, unmatched items are collected into the configured unmatched lane instead of disappearing.
+- With `blockplan.show_events: false` (or `--noevents`) lanes hold duration bars only, across their full height.
+- With `blockplan.max_lanes` set, lanes past that count continue on further pages over the same dates; see [Swimlanes (blockplan)](#swimlanes-blockplan).
 - Durations are drawn as horizontal bars inside the lane's duration section. Bars are packed into rows to avoid overlap. With `durations.wbs_group_depth` above 0 (default 2), bars sharing their first N WBS segments form a family: the family takes one `palettes.event` color for the whole page (families take colors in the order they first appear by date), families are packed in WBS order, and a family's rollups — or the bar whose WBS is the family code — sit in rows above its other bars. Bars without a WBS, and every bar when the depth is 0, use the event's own `Color`, else `palettes.event[event.priority % len(palettes.event)]`, packed in date order. A matching style rule's fill wins over both; durations with notes and `-notes` enabled switch to a taller weekly-style bar with the `boxes.duration` fill and separate note line.
 - Events are drawn as point markers with a text label to the right. If the event has an icon and that icon resolves from the icon table, the icon is used as the marker; otherwise a filled circle is drawn.
 - Event rows are assigned to avoid horizontal label collisions. If enabled, event dates render above the event name, and notes render on a separate line below the name.
@@ -1266,6 +1268,12 @@ Every run writes a details document, the icon files it uses and an event CSV bes
 | `label_rotation` | `blockplan.lane_label_rotation` |
 
 `blockplan.show_unmatched_lane` and `unmatched_lane_name` control the lane for items no lane matches.
+
+`blockplan.show_events: false` leaves single-day events and milestones off the plan, and duration bars then fill each whole lane: there is no events / durations divider, and `lane_split_ratio` and per-lane `split_ratio` are ignored. `--noevents` does the same for one run.
+
+`blockplan.max_lanes` caps the lanes on one page (`0`, the default, puts every lane on one page). Further lanes continue on `<stem>_p2.svg`, `_p3.svg` … in the run folder. Every page shows the same dates and timescale, and a lane is the same height on every page, so the pages stack. A short last page ends its bottom timescale under its last lane. Items are routed to lanes before the lanes are split into pages, so the page size never changes which lane an item lands in. The details document lists each item's page.
+
+Header, footer and watermark text can number the pages: `[page]` is this page's number and `[pages]` the total, e.g. `--footerright "Page [page] of [pages]"`. Gantt fills these in too; a view that writes one page shows `1 of 1`.
 
 ### Creating a theme
 

@@ -137,6 +137,7 @@ header, footer, and watermark strings.
 | `[startdate]` | `config.adjustedstart` (first day of the rendered calendar) |
 | `[enddate]` | `config.adjustedend` (last day of the rendered calendar) |
 | `[events]` | `config.events` (database path description) |
+| `[page]`, `[pages]` | Left untouched here; the renderer fills in the page number and total as it draws each page (`BaseSVGRenderer._page_text`, totals from `_count_pages`) |
 
 **Called by:** `_apply_text_options()` — which is itself called from `run()` after
 `calc_calendar_range()` has populated the adjusted-start/end dates.

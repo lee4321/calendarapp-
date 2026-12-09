@@ -71,6 +71,18 @@ def _blockplan_style_rules(config: CalendarConfig) -> list:
     return role_styles.style_rules(config.theme_v3)
 
 
+def lane_pages(lanes: list[dict[str, Any]], config: CalendarConfig) -> list[list[dict[str, Any]]]:
+    """*lanes* split into pages of at most ``blockplan.max_lanes`` (0 = all on one page).
+
+    Always at least one page, so a chart with no lanes still draws its
+    frame and timescale.
+    """
+    per_page = int(config.theme_v3.blockplan.max_lanes)
+    if per_page <= 0 or len(lanes) <= per_page:
+        return [list(lanes)]
+    return [lanes[i : i + per_page] for i in range(0, len(lanes), per_page)]
+
+
 if TYPE_CHECKING:
     from config.config import CalendarConfig
     from shared.db_access import CalendarDB
@@ -115,31 +127,30 @@ class BlockPlanRenderer(BaseSVGRenderer):
         events: list,
         db: CalendarDB,
     ) -> tuple[int, list]:
-        """Assemble the page: bands, vertical lines, then swimlanes.
+        """Assemble every page: bands, vertical lines, then that page's swimlanes.
 
-        Draw order matters — later calls paint on top:
-        background → top bands → rule-driven vertical lines / column
-        fills (swimlane region only) → top separator → swimlanes
-        (frames, labels, durations, events) → bottom separator →
-        bottom bands.  Returns ``(0, [])``: blockplan never overflows.
+        Lanes past ``blockplan.max_lanes`` continue on further pages
+        (``_p2``, ``_p3`` …), each over the same dates and timescale, so
+        the pages stack.  Every lane is the same height on every page.
+
+        Draw order on a page matters — later calls paint on top:
+        top bands → rule-driven vertical lines / column fills (swimlane
+        region only) → top separator → swimlanes (frames, labels,
+        durations, events) → today line → bottom separator → bottom
+        bands.  Returns ``(0, [])``: blockplan never overflows.
         """
         area_x, area_y, area_w, area_h = coordinates.get("BlockPlanArea", (0.0, 0.0, config.pageX, config.pageY))
 
-        range_start = str(config.userstart or config.adjustedstart)
-        range_end = str(config.userend or config.adjustedend)
-        start = arrow.get(range_start, "YYYYMMDD").date()
-        end = arrow.get(range_end, "YYYYMMDD").date()
-        if end < start:
-            start, end = end, start
-
-        visible_days = self._visible_days(start, end, int(config.weekend_style))
-        if not visible_days:
+        plan = getattr(self, "_page_plan", None) or self._paginate(config, events)
+        self._page_plan = None
+        if plan is None:
             return 0, []
+        start, end, visible_days, event_objects, swimlanes, lane_events, lane_pages = plan
+        self._extra_page_count = 0
+        self._page_total = len(lane_pages)
 
         self._populate_tokens(config)
         self._style_engine = StyleEngine(_blockplan_style_rules(config))
-
-        swimlanes = [dict(lane) for lane in config.theme_v3.blockplan.swimlanes]
 
         def _label_col_w(ratio: float) -> float:
             return min(area_w * 0.45, max(80.0, area_w * ratio))
@@ -158,7 +169,6 @@ class BlockPlanRenderer(BaseSVGRenderer):
         # The shared timescale: primary rows above the swimlanes, secondary below.
         # Their combined height is capped so the swimlane region keeps positive height.
         theme = config.theme_v3
-        event_objects = [Event.from_dict(e) for e in events]
         span = Span(visible_days, timeline_x, timeline_x + timeline_w)
         frame = Frame(span)
         scale_ctx = ScaleContext(theme, config, db, event_objects)
@@ -166,13 +176,111 @@ class BlockPlanRenderer(BaseSVGRenderer):
         secondary = plan_rows(
             theme.timescale.secondary, span, scale_ctx, full_days=visible_days, max_height=area_h - primary.height
         )
-        top_bands_h = primary.height
-        bottom_bands_h = secondary.height
 
-        lanes_top = area_y + top_bands_h
-        lanes_bottom = area_y + area_h - bottom_bands_h
+        lanes_top = area_y + primary.height
+        region_bottom = area_y + area_h - secondary.height
+        # One lane height for every page: the fullest page fills the region.
+        lane_slots = max(1, max(len(page) for page in lane_pages))
+        lane_h = max(1.0, region_bottom - lanes_top) / lane_slots
 
         self._load_icon_svg_cache(db)
+
+        # Run-wide state: colors and duration numbers mean one thing on every page.
+        self._event_palette = event_colors(theme, db, config.get_text_style("ec-event-name").color)
+        self._duration_group_colors = self._wbs_group_colors(config, event_objects, self._event_palette)
+        self._number_counts = Counter(e.number_icon for e in event_objects if e.number_icon)
+        for group, group_color in self._duration_group_colors.items():
+            self._note_color(group_color, group, "wbs group")
+        self._note_visible_days(day.strftime("%Y%m%d") for day in visible_days)
+        self._note_lanes(event_objects, lane_events, swimlanes)
+
+        page_one_drawing = self._drawing
+        for number, page_lanes in enumerate(lane_pages, start=1):
+            if number > 1:
+                self._begin_continuation_page(config, coordinates, number)
+            for lane in page_lanes:
+                for event in [*lane["events"], *lane["durations"]]:
+                    note = self._details_note(event)
+                    if note is not None and note.page is None:
+                        note.page = number
+            self._draw_page(
+                config=config,
+                lanes=page_lanes,
+                start=start,
+                end=end,
+                visible_days=visible_days,
+                frame=frame,
+                primary=primary,
+                secondary=secondary,
+                area_x=area_x,
+                area_y=area_y,
+                area_w=area_w,
+                band_left_x=band_left_x,
+                band_label_w=band_label_w,
+                lane_left_x=lane_left_x,
+                timeline_x=timeline_x,
+                timeline_w=timeline_w,
+                lanes_top=lanes_top,
+                lanes_bottom=region_bottom if len(lane_pages) == 1 else lanes_top + lane_h * len(page_lanes),
+            )
+            if number > 1:
+                self._save_continuation_page(config, number)
+
+        # The base class saves whatever is in _drawing as page 1.
+        self._drawing = page_one_drawing
+        self._page_number = 1
+        return 0, []
+
+    def _paginate(self, config: CalendarConfig, events: list) -> tuple | None:
+        """Route events into lanes and split the lanes into pages.
+
+        Lanes are assigned once over every lane, then chunked by
+        ``blockplan.max_lanes`` (0 = no limit), so routing never depends on
+        the page size.  None when the range shows no day.
+        """
+        range_start = str(config.userstart or config.adjustedstart)
+        range_end = str(config.userend or config.adjustedend)
+        start = arrow.get(range_start, "YYYYMMDD").date()
+        end = arrow.get(range_end, "YYYYMMDD").date()
+        if end < start:
+            start, end = end, start
+        days = self._visible_days(start, end, int(config.weekend_style))
+        if not days:
+            return None
+        event_objects = [Event.from_dict(e) for e in events]
+        swimlanes = [dict(lane) for lane in config.theme_v3.blockplan.swimlanes]
+        lane_events = self._assign_events_to_lanes(config, event_objects, swimlanes)
+        return start, end, days, event_objects, swimlanes, lane_events, lane_pages(lane_events, config)
+
+    def _count_pages(self, config, coordinates, events, db) -> int:
+        """Plan the pages before page 1's chrome is drawn, and keep the plan."""
+        self._page_plan = self._paginate(config, events)
+        return len(self._page_plan[-1]) if self._page_plan else 1
+
+    def _draw_page(
+        self,
+        *,
+        config: CalendarConfig,
+        lanes: list[dict[str, Any]],
+        start: date,
+        end: date,
+        visible_days: list[date],
+        frame: Frame,
+        primary: Any,
+        secondary: Any,
+        area_x: float,
+        area_y: float,
+        area_w: float,
+        band_left_x: float,
+        band_label_w: float,
+        lane_left_x: float,
+        timeline_x: float,
+        timeline_w: float,
+        lanes_top: float,
+        lanes_bottom: float,
+    ) -> None:
+        """Draw one page: the timescale above and below *lanes*, which fill lanes_top..lanes_bottom."""
+        theme = config.theme_v3
 
         # ── top rows ──────────────────────────────────────────────────────────
         draw_cells(self, primary, frame, area_y)
@@ -200,17 +308,9 @@ class BlockPlanRenderer(BaseSVGRenderer):
         )
 
         # ── swimlanes ─────────────────────────────────────────────────────────
-        self._event_palette = event_colors(theme, db, config.get_text_style("ec-event-name").color)
-        self._duration_group_colors = self._wbs_group_colors(config, event_objects, self._event_palette)
-        self._number_counts = Counter(e.number_icon for e in event_objects if e.number_icon)
-        for group, group_color in self._duration_group_colors.items():
-            self._note_color(group_color, group, "wbs group")
-        self._note_visible_days(day.strftime("%Y%m%d") for day in visible_days)
-        lane_events = self._assign_events_to_lanes(config, event_objects, swimlanes)
-        self._note_lanes(event_objects, lane_events, swimlanes)
         self._draw_swimlanes(
             config=config,
-            lane_defs=lane_events,
+            lane_defs=lanes,
             start=start,
             end=end,
             visible_days=visible_days,
@@ -246,8 +346,6 @@ class BlockPlanRenderer(BaseSVGRenderer):
                 theme.timescale.heading_align,
                 theme.boxes.header,
             )
-
-        return 0, []
 
     def _grid_stroke(
         self,
@@ -472,7 +570,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
                 {
                     "name": "",
                     "lane": {},
-                    "events": [e for e in events if not e.is_duration and config.includeevents],
+                    "events": [e for e in events if not e.is_duration and self._events_shown(config)],
                     "durations": [e for e in events if e.is_duration and config.includedurations],
                 }
             ]
@@ -490,6 +588,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
             )
 
         mode = str(config.theme_v3.blockplan.lane_match_mode or "first").lower()
+        take_events = self._events_shown(config)
         unmatched_events: list[Event] = []
 
         for event in events:
@@ -499,7 +598,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
                     matched = True
                     if event.is_duration and config.includedurations:
                         lane["durations"].append(event)
-                    elif (not event.is_duration) and config.includeevents:
+                    elif (not event.is_duration) and take_events:
                         lane["events"].append(event)
                     if mode != "all":
                         break
@@ -510,12 +609,17 @@ class BlockPlanRenderer(BaseSVGRenderer):
             unmatched = {
                 "name": config.theme_v3.blockplan.unmatched_lane_name,
                 "lane": {"name": config.theme_v3.blockplan.unmatched_lane_name},
-                "events": [e for e in unmatched_events if (not e.is_duration and config.includeevents)],
+                "events": [e for e in unmatched_events if (not e.is_duration and take_events)],
                 "durations": [e for e in unmatched_events if (e.is_duration and config.includedurations)],
             }
             result.append(unmatched)
 
         return result
+
+    @staticmethod
+    def _events_shown(config: CalendarConfig) -> bool:
+        """Whether lanes hold single-day items: ``blockplan.show_events`` and not ``--noevents``."""
+        return bool(config.includeevents and config.theme_v3.blockplan.show_events)
 
     @staticmethod
     def _wbs_group_colors(config: CalendarConfig, events: list[Event], palette: list[str]) -> dict[str, str]:
@@ -665,6 +769,8 @@ class BlockPlanRenderer(BaseSVGRenderer):
         whether durations or events/milestones take the upper one.  A
         ratio of 0.0 or 1.0 removes the divider — the sections are then
         sized proportionally to how many packed rows each type needs.
+        With single-day items off (``blockplan.show_events`` false or
+        ``--noevents``) there is no split: durations fill the lane.
         """
         lane_count = max(1, len(lane_defs))
         total_h = max(1.0, bottom_y - top_y)
@@ -677,6 +783,7 @@ class BlockPlanRenderer(BaseSVGRenderer):
         durations_upper = not type_tokens_in_order or type_tokens_in_order[0] == "durations"
 
         global_split_ratio = float(config.theme_v3.blockplan.lane_split_ratio)
+        events_shown = self._events_shown(config)
 
         for idx, lane in enumerate(lane_defs):
             lane_top = top_y + (idx * lane_h)
@@ -687,6 +794,9 @@ class BlockPlanRenderer(BaseSVGRenderer):
             raw_sr = lane_cfg.get("split_ratio", None)
             split_ratio = float(raw_sr if raw_sr is not None else global_split_ratio)
             split_ratio = max(0.0, min(1.0, split_ratio))
+            if not events_shown:
+                # No single-day items: duration bars take the whole lane.
+                split_ratio = 1.0
 
             # split = Y position of dividing line.
             # split_ratio = fraction of lane_h for the upper section.

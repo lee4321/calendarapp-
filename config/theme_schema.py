@@ -1086,8 +1086,16 @@ class Blockplan:
     lane_label_align_v: Literal["top", "middle", "bottom"] = "middle"
     lane_label_rotation: float = 0.0
     lane_split_ratio: float = 0.5
+    #: False hides single-day events and milestones; duration bars then fill each whole lane.
+    show_events: bool = True
     #: Least space between duration bars in adjacent rows; unset leaves 5% of a row.
     duration_row_gap: float | None = None
+    #: Most swimlanes on one page; further lanes continue on more pages over the same dates. 0 = no limit.
+    max_lanes: int = 0
+
+    def __post_init__(self) -> None:
+        if self.max_lanes < 0:
+            raise ValueError("max_lanes must be >= 0")
 
 
 @dataclass
