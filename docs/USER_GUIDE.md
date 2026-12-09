@@ -1597,14 +1597,17 @@ along the curve's tangent rather than being fixed horizontally. `gantt.arrow_mar
 `arrow_marker_end_size`, `arrow_linecap` and `arrow_linejoin` tune it.
 
 **Links the pagination breaks.** When a link's two ends land on different pages the arrow
-cannot be drawn, so the link is *numbered* instead and the number appears at both ends:
+cannot be drawn, so the link is *numbered* instead and the number appears at both ends.
+Every off-page task gets a number of its own, so no two links share one:
 
 * on the page holding the source event, one stub arrow leaves its bar and ends in a
-  numbered icon — one stub however many successors it could not reach;
+  run of numbered icons, one for each successor it could not reach;
 * on the page holding each unreachable successor, the same icon appears in the
-  **reference column**, the left-most column of the task table.
+  **reference column**, the left-most column of the task table, and centred inside
+  that successor's duration bar (capped at `link_ref_max_icons`, like the column).
 
-So ⑦ beside a stub on page 1 is the same link as ⑦ in the reference column on page 3.
+So ⑦ beside a stub on page 1 is the same link as ⑦ in the reference column, and in the
+bar, on page 3.
 Numbers are drawn from `circle-1`…`circle-100`, then `darkcircle-`, then `square-` —
 300 references before numbering degrades. All of them are listed in the details document's Exceptions table with
 their icon name.

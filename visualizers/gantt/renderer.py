@@ -780,9 +780,44 @@ class GanttRenderer(BaseSVGRenderer):
                 row_h,
                 style,
             )
+            if anchor is not None:
+                self._draw_bar_reference_marks(config, row, anchor, bar_h)
 
         self._draw_deadline(config, axis, event, row_y, row_h)
         return anchor
+
+    def _draw_bar_reference_marks(
+        self,
+        config: CalendarConfig,
+        row,
+        anchor: RowAnchor,
+        bar_h: float,
+    ) -> None:
+        """Centre this row's cross-page reference icons inside its bar.
+
+        The far end of a link drawn on another page shows the same number
+        the source's stub ends in, so the two can be matched by eye.
+        """
+        icons = getattr(self, "_reference_marks", {}).get(row.index)
+        if not icons:
+            return
+
+        icons = icons[: max(1, int(config.theme_v3.gantt.marks.link_ref_max_icons))]
+        width = anchor.right - anchor.left
+        size = bar_h
+        step = min(size, width / len(icons)) if width > 0 else size
+        first_x = (anchor.left + anchor.right) / 2 - step * (len(icons) - 1) / 2
+
+        for position, icon in enumerate(icons):
+            self._draw_icon_svg(
+                icon,
+                first_x + position * step,
+                self._icon_baseline(anchor.y, size),
+                size,
+                anchor="middle",
+                css_class="ec-event-icon",
+                details_role="link_ref",
+            )
 
     def _draw_task_bar(
         self,
@@ -1176,18 +1211,17 @@ class GanttRenderer(BaseSVGRenderer):
         by_index = {row.index: row for row in rows}
         for reference in references.values():
             source = by_index.get(reference.source_index)
-            for target_index in reference.target_indexes:
-                self._reference_marks.setdefault(target_index, []).append(reference.icon)
-                target = by_index.get(target_index)
-                note = self._details_note(target.event) if target is not None else None
-                if note is not None and reference.icon not in note.refs:
-                    note.refs.append(reference.icon)
-                self._note(
-                    KIND_OFFCHART_DEPENDENCY,
-                    target.event.task_name if target else "",
-                    "",
-                    f"{reference.icon}: depends on {source.event.task_name if source else '?'}, drawn on another page",
-                )
+            self._reference_marks.setdefault(reference.target_index, []).append(reference.icon)
+            target = by_index.get(reference.target_index)
+            note = self._details_note(target.event) if target is not None else None
+            if note is not None and reference.icon not in note.refs:
+                note.refs.append(reference.icon)
+            self._note(
+                KIND_OFFCHART_DEPENDENCY,
+                target.event.task_name if target else "",
+                "",
+                f"{reference.icon}: depends on {source.event.task_name if source else '?'}, drawn on another page",
+            )
 
     def _draw_dependencies(
         self,
@@ -1208,10 +1242,14 @@ class GanttRenderer(BaseSVGRenderer):
         dependencies = list(getattr(self, "_dependencies", []))
         by_index = {row.index: row for row in rows}
 
-        # One numbered stub per source event whose successors are elsewhere.
+        # One stub per source event whose successors are elsewhere, ending
+        # in one number per successor it could not reach.
+        by_source: dict[int, list[CrossPageReference]] = {}
         for reference in getattr(self, "_references", {}).values():
             if reference.source_index in anchors:
-                self._draw_reference_stub(config, reference, anchors, by_index)
+                by_source.setdefault(reference.source_index, []).append(reference)
+        for source_index, references in by_source.items():
+            self._draw_reference_stub(config, source_index, references, anchors, by_index)
 
         if not dependencies:
             return
@@ -1270,21 +1308,23 @@ class GanttRenderer(BaseSVGRenderer):
     def _draw_reference_stub(
         self,
         config: CalendarConfig,
-        reference: CrossPageReference,
+        source_index: int,
+        references: list[CrossPageReference],
         anchors: dict[int, RowAnchor],
         by_index: dict,
     ) -> None:
-        """Draw one forward stub from a source event to its numbered icon.
+        """Draw one forward stub from a source event to its numbered icons.
 
         One stub per event however many successors it could not reach
-        (answer 3) — the number, not the arrow, carries the detail.
+        (answer 3); each of those successors has its own number, so the
+        stub ends in a run of icons, one per off-page task.
         """
-        source = anchors[reference.source_index]
+        source = anchors[source_index]
         length = DEFAULT_STUB * 3
 
         style = StyleResult()
         engine = getattr(self, "_style_engine", None)
-        row = by_index.get(reference.source_index)
+        row = by_index.get(source_index)
         if engine is not None and row is not None:
             style = engine.evaluate_target(ARROW_STYLE_TARGET, row.event)
 
@@ -1296,16 +1336,18 @@ class GanttRenderer(BaseSVGRenderer):
             head_dir=+1,
         )
         self._draw_arrow(config, route, style)
+        size = DEFAULT_STUB * 2
         with self._event_scope(row.event if row is not None else None):
-            self._draw_icon_svg(
-                reference.icon,
-                source.right + length + DEFAULT_STUB,
-                self._icon_baseline(source.y, DEFAULT_STUB * 2),
-                DEFAULT_STUB * 2,
-                anchor="middle",
-                css_class="ec-event-icon",
-                details_role="link_ref",
-            )
+            for position, reference in enumerate(sorted(references, key=lambda r: r.number)):
+                self._draw_icon_svg(
+                    reference.icon,
+                    source.right + length + DEFAULT_STUB + position * size,
+                    self._icon_baseline(source.y, size),
+                    size,
+                    anchor="middle",
+                    css_class="ec-event-icon",
+                    details_role="link_ref",
+                )
 
     def _draw_arrow(
         self,

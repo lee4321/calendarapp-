@@ -1,9 +1,9 @@
 """Cross-page dependency references: numbering, the stub, and the Ref column.
 
-When pagination separates a link's two ends, the link is numbered and the
-number is drawn twice — at a stub leaving the source event, and in the
-reference column of every successor it could not reach, on whichever page
-that row lands.
+When pagination separates a link's two ends, the link gets a number of its
+own and the number is drawn at a stub leaving the source event, and — on whichever page
+each successor it could not reach lands — both in that row's reference
+column and centred inside its duration bar.
 """
 
 from __future__ import annotations
@@ -93,34 +93,36 @@ def test_a_link_within_one_page_is_not_numbered():
     assert unnumbered == []
 
 
-def test_a_link_across_pages_is_numbered_on_its_source_event():
+def test_a_link_across_pages_is_numbered():
     references, _unnumbered = assign([link(9, 0)], {0: 0, 9: 9})
-    assert list(references) == [0]
-    reference = references[0]
+    assert list(references) == [(0, 9)]
+    reference = references[(0, 9)]
     assert reference.number == 1
     assert reference.icon == "circle-1"
     assert reference.source_index == 0
-    assert reference.target_indexes == (9,)
+    assert reference.target_index == 9
 
 
-def test_one_number_covers_every_successor_an_event_cannot_reach():
-    """Answer 3: one stub, one icon, stamped on each far row."""
+def test_every_off_page_successor_gets_its_own_number():
+    """One stub per source event, but each far task has a distinct number."""
     references, _unnumbered = assign([link(9, 0), link(10, 0), link(11, 0)], {0: 0, 9: 9, 10: 9, 11: 9})
-    assert list(references) == [0]
-    assert references[0].target_indexes == (9, 10, 11)
-    assert references[0].number == 1
+    assert [(key, ref.number) for key, ref in sorted(references.items())] == [
+        ((0, 9), 1),
+        ((0, 10), 2),
+        ((0, 11), 3),
+    ]
 
 
-def test_a_repeated_pair_does_not_duplicate_a_target():
+def test_a_repeated_pair_is_numbered_once():
     references, _unnumbered = assign([link(9, 0, "FS"), link(9, 0, "SS")], {0: 0, 9: 9})
-    assert references[0].target_indexes == (9,)
+    assert list(references) == [(0, 9)]
 
 
 def test_separate_source_events_get_separate_numbers_in_row_order():
     references, _unnumbered = assign([link(9, 3), link(9, 1)], {1: 0, 3: 0, 9: 9})
-    assert [(index, ref.number) for index, ref in sorted(references.items())] == [
-        (1, 1),
-        (3, 2),
+    assert [(key, ref.number) for key, ref in sorted(references.items())] == [
+        ((1, 9), 1),
+        ((3, 9), 2),
     ]
 
 
@@ -165,13 +167,42 @@ def test_a_cross_page_link_is_numbered_at_both_ends(tmp_path):
     assert reference.icon == "circle-1"
 
     drawn = [icon for icon in renderer.icons if icon["icon"] == reference.icon]
-    assert len(drawn) == 2, "one at the stub, one in the reference column"
+    assert len(drawn) == 3, "the stub, the reference column, and the far bar"
 
-    # The stub sits in the chart; the column icon sits in the task table.
+    # The stub and the bar icon sit in the chart; the column icon in the table.
     table_x, chart_x = renderer.table_x, renderer.chart_x
-    assert min(i["x"] for i in drawn) < chart_x
-    assert max(i["x"] for i in drawn) > chart_x
+    assert len([i for i in drawn if i["x"] < chart_x]) == 1
+    assert len([i for i in drawn if i["x"] > chart_x]) == 2
     assert min(i["x"] for i in drawn) >= table_x
+
+
+def test_the_far_bar_carries_the_number_centred(tmp_path):
+    tasks = paged_tasks()
+    tasks[11]["Predecessors"] = "0"
+    renderer = render_paged(tasks, tmp_path)
+    reference = next(iter(renderer._references.values()))
+
+    # Every task shares its dates, so pages repeat the same bar positions;
+    # match each icon to the first bar it is centred in.
+    bars = renderer.of_class(renderer.rects, "ec-duration-bar")
+    in_bar = []
+    for icon in renderer.icons:
+        if icon["icon"] != reference.icon:
+            continue
+        bar = next(
+            (
+                b
+                for b in bars
+                if icon["x"] == pytest.approx(b["x"] + b["w"] / 2) and b["y"] <= icon["y"] <= b["y"] + b["h"]
+            ),
+            None,
+        )
+        if bar is not None:
+            in_bar.append((icon, bar))
+    assert len(in_bar) == 1, "one icon centred in the successor's bar"
+    icon, bar = in_bar[0]
+    assert icon["anchor"] == "middle"
+    assert icon["size"] == pytest.approx(bar["h"])
 
 
 def test_the_reference_is_reported_with_its_icon(tmp_path):
@@ -192,15 +223,29 @@ def test_one_event_feeding_several_off_page_rows_draws_one_stub(tmp_path):
         tasks[successor]["Predecessors"] = "0"
     renderer = render_paged(tasks, tmp_path)
 
-    reference = next(iter(renderer._references.values()))
-    assert reference.target_indexes == (9, 10, 11)
+    references = sorted(renderer._references.values(), key=lambda r: r.number)
+    assert [(r.target_index, r.icon) for r in references] == [
+        (9, "circle-1"),
+        (10, "circle-2"),
+        (11, "circle-3"),
+    ], "each off-page task has its own number"
 
-    drawn = [i for i in renderer.icons if i["icon"] == reference.icon]
-    chart_x = renderer.chart_x
-    stubs = [i for i in drawn if i["x"] > chart_x]
-    column = [i for i in drawn if i["x"] < chart_x]
+    stubs = renderer.of_class(renderer.paths, "ec-dependency-arrow")
     assert len(stubs) == 1, "one stub however many successors"
-    assert len(column) == 3, "every far row carries the number"
+
+    # The stub ends in a run of the three numbers, side by side on one line.
+    chart_x = renderer.chart_x
+    for reference in references:
+        drawn = [i for i in renderer.icons if i["icon"] == reference.icon]
+        assert len([i for i in drawn if i["x"] < chart_x]) == 1, "its far row's column"
+        assert len([i for i in drawn if i["x"] > chart_x]) == 2, "the stub and its far bar"
+    row_0 = min(i["y"] for i in renderer.icons if i["x"] > chart_x and i["icon"].startswith("circle-"))
+    stub_run = sorted(
+        (i for i in renderer.icons if i["x"] > chart_x and i["y"] == row_0 and i["icon"].startswith("circle-")),
+        key=lambda i: i["x"],
+    )
+    assert [i["icon"] for i in stub_run] == ["circle-1", "circle-2", "circle-3"]
+    assert stub_run[1]["x"] - stub_run[0]["x"] == pytest.approx(stub_run[0]["size"])
 
 
 def test_a_same_page_link_still_draws_a_real_arrow(tmp_path):
@@ -234,3 +279,14 @@ def test_a_row_referenced_by_several_events_caps_its_icons(tmp_path):
     chart_x = renderer.chart_x
     in_column = [i for i in renderer.icons if i["x"] < chart_x and i["icon"].startswith("circle-")]
     assert len(in_column) == 2, "capped by gantt_link_ref_max_icons"
+
+    stub_icons = {reference.icon for reference in renderer._references.values()}
+    bar = renderer.of_class(renderer.rects, "ec-duration-bar")[-1]
+    in_bar = [
+        i
+        for i in renderer.icons
+        if i["icon"] in stub_icons
+        and bar["x"] <= i["x"] <= bar["x"] + bar["w"]
+        and bar["y"] <= i["y"] <= bar["y"] + bar["h"]
+    ]
+    assert [i["icon"] for i in in_bar] == ["circle-1", "circle-2"], "the bar is capped the same way"
