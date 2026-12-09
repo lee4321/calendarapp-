@@ -130,22 +130,24 @@ class Dependency:
 class CrossPageReference:
     """One numbered cross-page reference.
 
-    A number belongs to the *source event*, not to a single link: an event
-    that cannot reach three successors gets one number, one stub, and
-    stamps that number on all three successor rows.
+    A number belongs to one *link*: every task off the current page gets a
+    number of its own.  An event that cannot reach three successors gets
+    three numbers, drawn side by side at the end of its one stub, and each
+    successor row carries only its own.
 
     Attributes:
         number: 1-based, unique within the chart.
         icon: Icon name for *number*, resolved against the configured
             families.
         source_index: Row of the event the stub is drawn from.
-        target_indexes: Rows that carry the icon in their reference column.
+        target_index: Row that carries the icon in its reference column
+            and bar.
     """
 
     number: int
     icon: str
     source_index: int
-    target_indexes: tuple[int, ...]
+    target_index: int
 
 
 def resolve_dependencies(rows: list, drawn_indices: set[int]) -> tuple[list[Dependency], list[DetailsException]]:
@@ -272,7 +274,7 @@ def assign_cross_page_references(
     families: list[str],
     family_size: int,
     available: set[str] | None = None,
-) -> tuple[dict[int, CrossPageReference], list[Dependency]]:
+) -> tuple[dict[tuple[int, int], CrossPageReference], list[Dependency]]:
     """Number the links whose two ends never share a page.
 
     Args:
@@ -285,36 +287,33 @@ def assign_cross_page_references(
         available: Icon names that actually exist, for padding tolerance.
 
     Returns:
-        ``(references_by_source_row, unnumbered)`` — the numbered
-        references keyed by the row their stub is drawn from, and the
-        links that could not be numbered because they have no far end.
+        ``(references_by_link, unnumbered)`` — the numbered references
+        keyed by ``(source_row, target_row)`` and numbered in that order,
+        and the links that could not be numbered because they have no far
+        end.
     """
     unnumbered = [d for d in dependencies if d.predecessor_index is None]
 
-    targets: dict[int, list[int]] = {}
+    links: set[tuple[int, int]] = set()
     for dependency in dependencies:
         source = dependency.predecessor_index
         if source is None or same_page(source, dependency.successor_index):
             continue
-        # One entry per source event; successors accumulate under it.
-        seen = targets.setdefault(source, [])
-        if dependency.successor_index not in seen:
-            seen.append(dependency.successor_index)
+        # A repeated pair (e.g. FS and SS to the same task) is one link.
+        links.add((source, dependency.successor_index))
 
-    references: dict[int, CrossPageReference] = {}
-    number = 1
-    for source in sorted(targets):
+    references: dict[tuple[int, int], CrossPageReference] = {}
+    for number, (source, target) in enumerate(sorted(links), start=1):
         icon = icon_for_number(number, families, family_size, available)
         if icon is None:
-            # Numbering exhausted: the remaining stubs stay unnumbered.
+            # Numbering exhausted: the remaining links stay unnumbered.
             break
-        references[source] = CrossPageReference(
+        references[(source, target)] = CrossPageReference(
             number=number,
             icon=icon,
             source_index=source,
-            target_indexes=tuple(targets[source]),
+            target_index=target,
         )
-        number += 1
 
     return references, unnumbered
 
