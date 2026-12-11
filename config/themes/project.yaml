@@ -72,6 +72,11 @@ timescale:
     - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12 } }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
+  # Text for one view; beats each row's own `text` there.  The size-12 month labels suit the
+  # table views (blockplan, gantt, compactplan) but spill out of their row on an axis.
+  views:
+    timeline: { units: { month: { size: 9 } } }
+    pit:      { units: { month: { size: 9 } } }
 
 holidays:
   federal: { color: red, opacity: 0.25, icon: flag-duotone }
