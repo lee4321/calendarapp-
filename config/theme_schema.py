@@ -1073,7 +1073,7 @@ class Pit:
     #: continuation arrows, no WBS) running across the page, so in a vertical diagram this is
     #: its width away from the axis.
     box_length: float = 144.0
-    #: ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run
+    #: ``packed`` starts each box on its date (right-aligned at the axis end when it would run
     #: past it) with straight leaders; ``labella`` force-solves box positions.
     placement: Literal["packed", "labella"] = "packed"
     #: Packed only: clear space between rows of boxes; unset follows ``labella.layer_gap``.

@@ -240,11 +240,9 @@ class PITRenderer(BaseSVGRenderer):
         #    packing, or labella's force solve.
         min_layer_gap = scale.beside_height(*((Side.PRIMARY, Side.SECONDARY) if side is Side.BOTH else (side,)))
         if theme.pit.placement == "packed":
-            # Boxes that cannot start on their date are right-aligned to the
-            # drawable area's far edge, less half the box stroke so the border
-            # stays on the page.
-            half_stroke = float(theme.boxes.duration.stroke_width) / 2.0
-            lo, hi = (area_x, area_x + area_w) if direction is Orientation.HORIZONTAL else (area_y, area_y + area_h)
+            # Boxes stay within the axis: one that cannot start on its date is
+            # right-aligned to the axis's far end, not the page edge beyond it.
+            along = 0 if direction is Orientation.HORIZONTAL else 1
             placements = pack_pit_callouts(
                 point_events,
                 axis_origin=axis_origin,
@@ -254,7 +252,7 @@ class PITRenderer(BaseSVGRenderer):
                 config=config,
                 pos_for_day=pos_for_day,
                 min_layer_gap=min_layer_gap,
-                label_bounds=(lo + half_stroke, hi - half_stroke),
+                label_bounds=(axis_origin[along], axis_end[along]),
             )
         else:
             placements = layout_pit_callouts(

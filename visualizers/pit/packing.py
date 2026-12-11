@@ -9,7 +9,7 @@ axis, onto another row.
 Everything is computed in **axis-local ``(u, v)``**: ``u`` runs along the
 axis from its origin, ``v`` is distance away from the axis.  "Left" is the
 start-date end of a box, "lower" is its axis-facing edge, and the "right
-edge" is the far end of the drawable area along the axis — so one set of
+edge" is the far end of the axis — so one set of
 rules serves both orientations and both sides.
 
 The rules:
@@ -224,8 +224,8 @@ def pack_pit_callouts(
 ) -> list[CalloutPlacement]:
     """Start-aligned PIT callouts; signature mirrors ``layout_pit_callouts``.
 
-    ``label_bounds`` are the drawable area's edges along the axis, in
-    absolute SVG; the high one is the "right edge" boxes are aligned to when
+    ``label_bounds`` are the ends of the axis, in absolute SVG (the
+    renderer passes the axis itself); the high one is the "right edge" boxes are aligned to when
     they cannot start on their date.  For ``Side.BOTH`` primary placements
     come first, then secondary, each in ``events.item_placement_order``.
     """

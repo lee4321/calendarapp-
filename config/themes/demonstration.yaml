@@ -2144,8 +2144,8 @@ pit:
   # the axis.
   # [a number]
   box_length: 144.0
-  # ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run past
-  # it) with straight leaders; ``labella`` force-solves box positions.
+  # ``packed`` starts each box on its date (right-aligned at the axis end when it would run past it)
+  # with straight leaders; ``labella`` force-solves box positions.
   # [one of: packed | labella]
   placement: packed
   # Packed only: clear space between rows of boxes; unset follows ``labella.layer_gap``.
