@@ -263,7 +263,6 @@ class TestSchema:
             schema.Timeline,
             schema.TimelineEvents,
             schema.Pit,
-            schema.PitLabel,
             schema.CompactPlan,
             schema.Blockplan,
             schema.Gantt,

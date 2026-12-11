@@ -26,12 +26,7 @@ from visualizers.pit.labella_adapter import (
     layout_pit_callouts,
 )
 from visualizers.pit.layout import PITLayout
-from visualizers.pit.markers import (
-    _FILL_REPLACE_RE,
-    draw_label_icon,
-    resolve_label_icon,
-    resolve_marker,
-)
+from visualizers.pit.markers import resolve_marker
 from visualizers.pit.renderer import PITRenderer
 
 # ---------------------------------------------------------------------------
@@ -196,13 +191,13 @@ def test_pit_direction_flag(tmp_path):
 
 
 def _callout_box_rows(svg: str) -> dict[int, list[tuple[float, float]]]:
-    """Group ec-callout-box rects into rows keyed by rounded y → [(x0, x1)]."""
+    """Group ec-duration-bar rects into rows keyed by rounded y → [(x0, x1)]."""
     from collections import defaultdict
 
     rows: dict[int, list[tuple[float, float]]] = defaultdict(list)
     for m in re.finditer(
         r'<rect x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" '
-        r'height="([0-9.]+)"[^>]*ec-callout-box',
+        r'height="([0-9.]+)"[^>]*ec-duration-bar',
         svg,
     ):
         x, y, w, _h = (float(g) for g in m.groups())
@@ -287,7 +282,7 @@ def test_pit_leader_length_tracks_layer_gap(tmp_path):
             float(y) + float(h)
             for y, h in re.findall(
                 r'<rect x="[0-9.]+" y="([0-9.]+)" width="[0-9.]+" '
-                r'height="([0-9.]+)"[^>]*ec-callout-box',
+                r'height="([0-9.]+)"[^>]*ec-duration-bar',
                 svg,
             )
         ]
@@ -451,79 +446,8 @@ def test_pit_axis_marker_is_always_a_shape():
     )
 
 
-def test_pit_label_icon_resolution():
-    """Label-icon precedence: event.icon > rule.marker_icon > config default > None."""
-    icon_map = {"myicon": '<svg viewBox="0 0 10 10"><path/></svg>'}
-    config = create_calendar_config()
-    config = setfontsizes(config)
-    set_fields(config, pit_default_event_icon=None)
-    set_fields(config, pit_default_milestone_icon=None)
-
-    # No icon anywhere → None (label name starts at left padding).
-    ev = Event(task_name="E", start="20260101", end="20260101")
-    assert resolve_label_icon(ev, config=config, icon_svg_map=icon_map) is None
-
-    # Per-event icon → returned.
-    ev2 = Event(task_name="E", start="20260101", end="20260101", icon="myicon")
-    assert resolve_label_icon(ev2, config=config, icon_svg_map=icon_map) == icon_map["myicon"]
-
-    # Per-rule marker_icon takes effect when event.icon is empty.
-    sr = StyleResult(marker_icon="myicon")
-    ev3 = Event(task_name="E", start="20260101", end="20260101")
-    assert resolve_label_icon(ev3, config=config, icon_svg_map=icon_map, style_result=sr) == icon_map["myicon"]
-
-    # Config default used when neither event nor rule supplies one.
-    set_fields(config, pit_default_event_icon="myicon")
-    assert resolve_label_icon(ev, config=config, icon_svg_map=icon_map) == icon_map["myicon"]
-
-    # Milestones use the milestone default.
-    set_fields(config, pit_default_event_icon=None)
-    set_fields(config, pit_default_milestone_icon="myicon")
-    ms = Event(task_name="M", start="20260101", end="20260101", milestone=True)
-    assert resolve_label_icon(ms, config=config, icon_svg_map=icon_map) == icon_map["myicon"]
-
-
-def test_pit_icon_colorization():
-    """DB icon glyph fill='#000000' is replaced with the resolved color."""
-    raw = '<svg viewBox="0 0 10 10"><path fill="#000000" d="M0 0Z"/></svg>'
-    colored = _FILL_REPLACE_RE.sub('fill="tomato"', raw)
-    assert 'fill="tomato"' in colored
-    assert "#000000" not in colored
-
-
-def test_pit_label_icon_drawing():
-    """draw_label_icon emits a colorized, scaled glyph anchored at x_left."""
-    import drawsvg
-
-    from renderers.svg_base import BaseSVGRenderer
-
-    drawing = drawsvg.Drawing(100, 100)
-    raw_wide = '<svg viewBox="0 0 16 8"><path fill="#000" d="M0 0Z"/></svg>'
-    raw_tall = '<svg viewBox="0 0 8 16"><path fill="#000" d="M0 0Z"/></svg>'
-    for raw in (raw_wide, raw_tall):
-        draw_label_icon(
-            drawing,
-            raw,
-            x_left=20.0,
-            y_center=40.0,
-            size=10.0,
-            color="tomato",
-            strip_svg_wrapper=BaseSVGRenderer._strip_svg_wrapper,
-        )
-    # Both calls emitted a <g> wrapper.
-    assert len(drawing.elements) == 2
-    out = drawing.as_svg()
-    assert 'class="ec-pit-label-icon"' in out
-    assert 'fill="tomato"' in out
-
-
-def test_pit_label_icon_drawn_in_box_not_on_axis(tmp_path):
-    """Per-event Icon column drives a glyph INSIDE the label box, not the axis.
-
-    The axis marker stays a built-in shape (no ``<g>`` with the
-    icon-marker class is emitted on the axis); the label gains a
-    ``ec-pit-label-icon`` group.
-    """
+def test_pit_icon_drawn_in_bar_not_on_axis(tmp_path):
+    """Per-event Icon column goes in the duration bar's icon zone, not on the axis."""
     icon_svg = '<svg viewBox="0 0 10 10"><path fill="#000000" d="M5 5z"/></svg>'
     config = _make_config(tmp_path)
     coords = PITLayout().calculate(config)
@@ -542,8 +466,49 @@ def test_pit_label_icon_drawn_in_box_not_on_axis(tmp_path):
 
     # The axis marker for a regular event is always a circle.
     assert 'class="ec-pit-event-marker"' in svg
-    # The label-box icon was emitted with the new CSS class.
-    assert 'class="ec-pit-label-icon"' in svg
+    # The icon is drawn by the standard duration bar.
+    assert "ec-duration-icon" in svg
+
+
+def _bar_rects(svg: str) -> list[tuple[float, float, float, float]]:
+    return [
+        (float(x), float(y), float(w), float(h))
+        for x, y, w, h in re.findall(
+            r'<rect x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" height="([0-9.]+)"[^>]*ec-duration-bar', svg
+        )
+    ]
+
+
+@pytest.mark.parametrize("direction", ["horizontal", "vertical"])
+@pytest.mark.parametrize("placement", ["packed", "labella"])
+def test_pit_boxes_are_uniform_duration_bars(tmp_path, direction, placement):
+    """Every event box is a duration bar ``pit.box_length`` long, whatever its text."""
+    config = _make_config(tmp_path, direction=direction)
+    set_fields(config, pit_placement=placement, pit_box_length=97.0)
+    coords = PITLayout().calculate(config)
+    events = [
+        {"Task_Name": "A", "Start": "20260110", "End": "20260110", "WBS": "1.2.3"},
+        {"Task_Name": "A much longer event name than the first one", "Start": "20260120", "End": "20260120"},
+        {"Task_Name": "Middle", "Start": "20260201", "End": "20260201"},
+    ]
+    PITRenderer().render(config, coords, events, _DummyDB())
+    svg = Path(config.outputfile).read_text(encoding="utf-8")
+
+    rects = _bar_rects(svg)
+    assert len(rects) == 3
+    # Bars always run across the page: their width is the theme's length.
+    assert {round(w, 2) for _, _, w, _ in rects} == {97.0}
+    assert len({round(h, 2) for _, _, _, h in rects}) == 1
+    assert 'class="ec-callout-box"' not in svg
+    # No WBS (continuation arrows are switched off in the renderer).
+    assert 'class="ec-duration-wbs"' not in svg
+
+
+def test_pit_box_length_must_be_positive():
+    from config import theme_schema
+
+    with pytest.raises(ValueError, match="box_length"):
+        theme_schema.Pit(box_length=0)
 
 
 # ---------------------------------------------------------------------------
@@ -652,25 +617,6 @@ def test_pit_marker_none_emits_nothing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_pit_label_pattern_fill(tmp_path):
-    """Label boxes with a pattern emit <defs><pattern> and fill='url(#pat-...)'."""
-    pattern_svg = (
-        '<svg viewBox="0 0 4 4" width="4" height="4"><path d="M0 4L4 0" stroke="black" stroke-width="0.5"/></svg>'
-    )
-    config = _make_config(tmp_path)
-    set_fields(config, theme_pit_label_pattern="diag")
-    set_fields(config, pit_label_fill_opacity=0.85)
-
-    coords = PITLayout().calculate(config)
-    db = _PatternDB("diag", pattern_svg)
-    renderer = PITRenderer()
-    renderer.render(config, coords, _events_dicts(1), db)
-    svg = Path(config.outputfile).read_text(encoding="utf-8")
-
-    assert "<pattern " in svg
-    assert 'fill="url(#pat-' in svg
-
-
 def test_pit_label_fill_precedence(tmp_path):
     """Per-rule fill_color > theme_pit_label_fill_color > palette round-robin."""
     config = _make_config(tmp_path)
@@ -727,12 +673,12 @@ def test_pit_both_side_partition():
 
 
 def _callout_box_height(svg: str) -> float:
-    """Uniform ec-callout-box height (all boxes share one in horizontal)."""
+    """Uniform ec-duration-bar height (all boxes share one in horizontal)."""
     hs = {
         float(h)
         for h in re.findall(
             r'<rect x="[0-9.]+" y="[0-9.]+" width="[0-9.]+" '
-            r'height="([0-9.]+)"[^>]*ec-callout-box',
+            r'height="([0-9.]+)"[^>]*ec-duration-bar',
             svg,
         )
     }
@@ -740,26 +686,27 @@ def _callout_box_height(svg: str) -> float:
     return max(hs)
 
 
-def _date_baselines(svg: str) -> list[tuple[float, float]]:
-    """(x, y) baseline of each ec-event-date group via its parent translate."""
+def _date_baselines(svg: str, css_class: str = "ec-duration-date") -> list[tuple[float, float]]:
+    """(x, y) baseline of each date text group via its parent translate."""
     out: list[tuple[float, float]] = []
-    for m in re.finditer(r"ec-event-date", svg):
-        pre = svg[max(0, m.start() - 240) : m.start()]
-        tr = re.findall(r"translate\(([0-9.]+),\s*([0-9.]+)\)", pre)
+    for m in re.finditer(f'class="{css_class}"', svg):
+        # The first glyph's translate, inside the group.
+        tr = re.search(r"translate\(([0-9.]+),\s*([0-9.]+)\)", svg[m.end() :])
         if tr:
-            out.append((float(tr[-1][0]), float(tr[-1][1])))
+            out.append((float(tr[1]), float(tr[2])))
     return out
 
 
 def test_pit_date_inline_is_default(tmp_path):
-    """By default the date is drawn inside each label box (option 1)."""
+    """By default the date is drawn inside each bar, in its start-date zone."""
     svg = _render_pit(tmp_path, _events_dicts(3))
-    assert 'class="ec-event-date"' in svg
+    assert 'class="ec-duration-date"' in svg
+    assert 'class="ec-event-date"' not in svg
     boxes = [
         (float(x), float(y), float(w), float(h))
         for x, y, w, h in re.findall(
             r'<rect x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" '
-            r'height="([0-9.]+)"[^>]*ec-callout-box',
+            r'height="([0-9.]+)"[^>]*ec-duration-bar',
             svg,
         )
     ]
@@ -780,13 +727,13 @@ def _render_pit_placement(tmp_path: Path, placement: str) -> str:
     return Path(config.outputfile).read_text(encoding="utf-8")
 
 
-def test_pit_date_inline_grows_box_vs_axis(tmp_path):
-    """Inline placement grows the box (date line); axis/none do not."""
-    h_inline = _callout_box_height(_render_pit_placement(tmp_path, "inline"))
-    h_axis = _callout_box_height(_render_pit_placement(tmp_path, "axis"))
-    h_none = _callout_box_height(_render_pit_placement(tmp_path, "none"))
-    assert h_inline > h_axis
-    assert h_axis == h_none  # neither reserves a date line in the box
+def test_pit_date_placement_keeps_bar_size(tmp_path):
+    """The bar is the same size wherever the date goes; only inline puts it in the bar."""
+    inline, axis, none = (_render_pit_placement(tmp_path, p) for p in ("inline", "axis", "none"))
+    assert _callout_box_height(inline) == _callout_box_height(axis) == _callout_box_height(none)
+    assert 'class="ec-duration-date"' in inline
+    assert 'class="ec-duration-date"' not in axis
+    assert 'class="ec-duration-date"' not in none
 
 
 def test_pit_date_placement_none_suppresses(tmp_path):
@@ -893,7 +840,7 @@ def test_pit_emits_ec_classes(tmp_path):
         "ec-pit-axis-group",
         "ec-pit-callout-group",
         "ec-callout-leader",
-        "ec-callout-box",
+        "ec-duration-bar",
         "ec-pit-event-marker",
         "ec-event-name",
         "ec-event-date",
@@ -950,7 +897,7 @@ def test_pit_external_css_override(tmp_path):
     # Confirm the classes that external CSS can target are present.
     assert "ec-pit-event-marker" in svg or "ec-milestone-marker" in svg
     assert "ec-callout-leader" in svg
-    assert "ec-callout-box" in svg
+    assert "ec-duration-bar" in svg
 
 
 MONTH_TICKS = {"label": "Month", "unit": "month", "date_format": "MMM", "height": 18, "tick": {"length": 6}}
@@ -1034,7 +981,7 @@ def test_pit_first_callout_row_clears_the_rows_beside_the_axis(tmp_path):
     bottoms = [
         float(y) + float(h)
         for y, h in re.findall(
-            r'<rect x="[0-9.]+" y="([0-9.]+)" width="[0-9.]+" height="([0-9.]+)"[^>]*ec-callout-box', svg
+            r'<rect x="[0-9.]+" y="([0-9.]+)" width="[0-9.]+" height="([0-9.]+)"[^>]*ec-duration-bar', svg
         )
     ]
     above = [b for b in bottoms if b < axis_y]

@@ -16,6 +16,8 @@ The renderer never imports labella directly — it goes through
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 from typing import TYPE_CHECKING
 
 import arrow
@@ -23,7 +25,15 @@ import drawsvg
 
 from config import role_styles
 from config.role_styles import role_text
-from renderers.duration_bar import shows_event_notes
+from renderers.duration_bar import (
+    bar_appearance,
+    bar_content,
+    bar_exceptions,
+    bar_rows,
+    draw_duration_bar,
+    plan_bar,
+    record_bar_notices,
+)
 from renderers.lines import draw_line
 from renderers.svg_base import BaseSVGRenderer
 from renderers.timescale import (
@@ -39,6 +49,7 @@ from renderers.today_line import draw_today
 from shared.callouts import LeaderEnds, evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date
+from shared.duration_bar import compact_date_format, rows_for_height
 from shared.orientation import Orientation, Side, opposite
 from shared.palettes import effective_palettes, resolve_palette
 from shared.rule_engine import StyleEngine, StyleResult
@@ -47,12 +58,7 @@ from visualizers.pit.labella_adapter import (
     PITPlacement,
     layout_pit_callouts,
 )
-from visualizers.pit.markers import (
-    draw_label_icon,
-    draw_marker,
-    resolve_label_icon,
-    resolve_marker,
-)
+from visualizers.pit.markers import draw_marker, resolve_marker
 from visualizers.pit.packing import pack_pit_callouts
 
 if TYPE_CHECKING:
@@ -219,8 +225,7 @@ class PITRenderer(BaseSVGRenderer):
         def pos_for_day(day: arrow.Arrow) -> float:
             return local_span.center(day.date())
 
-        # 5) Load DB caches (icons + patterns) and build StyleEngine BEFORE
-        #    layout, so the label-box icon width can be reserved per event.
+        # 5) Load DB caches (icons + patterns) and resolve each event's style.
         self._load_icon_svg_cache(db)
         self._db = db  # stash for palette lookups in _draw_callout_groups
         try:
@@ -229,38 +234,16 @@ class PITRenderer(BaseSVGRenderer):
             self._pattern_svg_cache = {}
 
         style_engine = StyleEngine(_pit_style_rules(config))
-        icon_map = getattr(self, "_icon_svg_map", {}) or {}
+        event_styles: dict[int, StyleResult] = {id(ev): evaluate_callout_style(style_engine, ev) for ev in point_events}
 
-        # Pre-resolve per-event style + label-icon presence so the layout
-        # adapter can reserve extra width for events that get a glyph.
-        event_styles: dict[int, StyleResult] = {}
-        event_icon_svgs: dict[int, str | None] = {}
-        for ev in point_events:
-            sr = evaluate_callout_style(style_engine, ev)
-            event_styles[id(ev)] = sr
-            event_icon_svgs[id(ev)] = resolve_label_icon(
-                ev,
-                config=config,
-                icon_svg_map=icon_map,
-                style_result=sr,
-            )
-
-        # Label-icon geometry constants used both here and in the draw pass.
-        label_icon_size = float(config.theme_v3.pit.label.icon_size or role_text(config, "event_name").size)
-        label_icon_gap = float(config.theme_v3.pit.label.icon_gap or 0.0)
-        icon_extra = label_icon_size + label_icon_gap
-
-        def _extra_width_for_event(ev: Event) -> float:
-            return icon_extra if event_icon_svgs.get(id(ev)) else 0.0
-
-        # 6) Place the callouts, with reserved icon space: start-aligned
+        # 6) Place the callouts — every box the same size — by start-aligned
         #    packing, or labella's force solve.
         min_layer_gap = scale.beside_height(*((Side.PRIMARY, Side.SECONDARY) if side is Side.BOTH else (side,)))
         if theme.pit.placement == "packed":
             # Boxes that cannot start on their date are right-aligned to the
             # drawable area's far edge, less half the box stroke so the border
             # stays on the page.
-            half_stroke = float(theme.boxes.callout.stroke_width) / 2.0
+            half_stroke = float(theme.boxes.duration.stroke_width) / 2.0
             lo, hi = (area_x, area_x + area_w) if direction is Orientation.HORIZONTAL else (area_y, area_y + area_h)
             placements = pack_pit_callouts(
                 point_events,
@@ -270,7 +253,6 @@ class PITRenderer(BaseSVGRenderer):
                 side=side,
                 config=config,
                 pos_for_day=pos_for_day,
-                extra_width_for_event=_extra_width_for_event,
                 min_layer_gap=min_layer_gap,
                 label_bounds=(lo + half_stroke, hi - half_stroke),
             )
@@ -283,7 +265,6 @@ class PITRenderer(BaseSVGRenderer):
                 side=side,
                 config=config,
                 pos_for_day=pos_for_day,
-                extra_width_for_event=_extra_width_for_event,
                 min_layer_gap=min_layer_gap,
             )
 
@@ -291,15 +272,6 @@ class PITRenderer(BaseSVGRenderer):
         per_event_styles: dict[int, StyleResult] = {
             i: event_styles.get(id(p.event), StyleResult()) for i, p in enumerate(placements)
         }
-        # Same mapping for the pre-resolved label-icon SVG (or None).
-        per_event_label_icons: dict[int, str | None] = {
-            i: event_icon_svgs.get(id(p.event)) for i, p in enumerate(placements)
-        }
-        # Stash on self so _draw_callout_groups can read them without an
-        # extra parameter (matches the existing per_event_styles pattern).
-        self._pit_label_icons = per_event_label_icons
-        self._pit_label_icon_size = label_icon_size
-        self._pit_label_icon_gap = label_icon_gap
 
         # Draw:
         #   - <g class="ec-pit-axis-group"> axis + ticks
@@ -394,8 +366,13 @@ class PITRenderer(BaseSVGRenderer):
         per_event_styles: dict[int, StyleResult] | None = None,
     ) -> None:
         """Emit one <g class="ec-pit-callout-group ec-pit-side-…"
-        data-…> per placement containing its leader, marker, box, label
-        text(s), and the opposite-side date label.
+        data-…> per placement containing its leader, marker, duration
+        bar, and the opposite-side date label.
+
+        Each event's box is the standard duration bar
+        (docs/DURATION_BAR_SPEC.md) without continuation arrows or WBS,
+        ``pit.box_length`` long.  Its fill falls back to the callout
+        palette when no style rule colours it.
         """
         if not placements:
             return
@@ -408,35 +385,20 @@ class PITRenderer(BaseSVGRenderer):
         )
 
         theme = config.theme_v3
-        callout = theme.boxes.callout
         dot_color_default = theme.icons.event.color
         ms_color_default = theme.icons.milestone.color
         marker_size = float(theme.timescale.axis.marker_size)
         dot_size = float(theme.events.marker.radius) * 2.0
+        requested_rows = bar_rows(config, "pit")
 
-        # Label-box defaults (per-rule can override)
-        default_label_stroke = callout.stroke
-        default_label_sw = float(callout.stroke_width)
-        default_label_rx = float(callout.corner_radius)
-        default_label_pattern = callout.pattern
-        default_label_pattern_opacity = float(callout.pattern_opacity)
-
-        name = role_text(config, "event_name")
-        notes = role_text(config, "event_notes")
+        # Date-label style (date_placement: axis)
         date = role_text(config, "event_date")
-        name_font, notes_font = name.font, notes.font
-        name_size, notes_size = name.size, notes.size
-        name_color, notes_color = name.color, notes.color
-        pad_x = float(config.theme_v3.pit.label.padding_x)
-        pad_y = float(config.theme_v3.pit.label.padding_y)
-        show_notes = shows_event_notes(config, "pit")
-
-        # Date-label style
         date_color, date_font, date_size = date.color, date.font, date.size
-        date_offset = float(config.theme_v3.pit.date_offset)
+        date_offset = float(theme.pit.date_offset)
         date_fmt = theme.events.date.format
-        date_placement = config.theme_v3.pit.date_placement
-        packed = config.theme_v3.pit.placement == "packed"
+        inline_date = theme.pit.date_placement == "inline"
+        axis_date = theme.pit.date_placement == "axis"
+        packed = theme.pit.placement == "packed"
 
         for i, p in enumerate(placements):
             ev = p.event
@@ -457,13 +419,27 @@ class PITRenderer(BaseSVGRenderer):
                 )
             )
 
-            # Leader: dot to label box, styled by lines.leader (+ side colour, + rule override).
+            # The bar's look: style rule > callout palette / fill.
+            fill, _ = self._resolve_label_fill(config, i, p.side, label_ovr if label_ovr else None)
+            appearance = bar_appearance(config, sr, fill)
+            # ``box:callout`` style rules still restyle the box.
+            box_rule = {
+                key: label_ovr[src]
+                for key, src in (
+                    ("fill_opacity", "fill_opacity"),
+                    ("stroke", "stroke_color"),
+                    ("stroke_width", "stroke_width"),
+                )
+                if label_ovr.get(src) is not None
+            }
+            if box_rule:
+                appearance = dataclasses.replace(appearance, box={**appearance.box, **box_rule})
+
+            # Leader: dot to bar, styled by lines.leader (+ side colour, + rule override).
             ends = leader_ends((p.x_dot, p.y_dot), (p.x_label, p.y_label, p.label_w, p.label_h), p.side, direction)
             leader_end = ends.end
             if packed:
-                leader_end = _past_rounded_corner(
-                    ends, p, direction, float(label_ovr.get("corner_radius") or default_label_rx)
-                )
+                leader_end = _past_rounded_corner(ends, p, direction, float(appearance.box.get("rx") or 0.0))
             draw_line(
                 self,
                 leader_style(config.theme_v3, p.side, leader_ovr),
@@ -475,8 +451,7 @@ class PITRenderer(BaseSVGRenderer):
             )
 
             # Axis marker — always a built-in shape (circle for events,
-            # diamond for milestones). DB icons are drawn inside the
-            # label box instead (see further below).
+            # diamond for milestones). DB icons go in the bar's icon zone.
             spec = resolve_marker(ev)
             base_color = ms_color_default if ev.milestone else dot_color_default
             color = sr.fill_color or ev.color or base_color
@@ -496,162 +471,68 @@ class PITRenderer(BaseSVGRenderer):
             with self._event_scope(ev):
                 self._note_mark("diamond" if ev.milestone else "dot", color, "milestone" if ev.milestone else "event")
 
-            # Resolve label-box style (per-rule > global theme > defaults).
-            eff_label_stroke = label_ovr.get("stroke_color") or default_label_stroke
-            eff_label_sw = float(label_ovr.get("stroke_width") or default_label_sw)
-            eff_label_rx = float(label_ovr.get("corner_radius") or default_label_rx)
-            eff_label_text_color = label_ovr.get("text_color") or name_color
-            eff_label_notes_color = label_ovr.get("text_color") or notes_color
-            eff_pad_x = float(label_ovr.get("padding_x") or pad_x)
-            eff_pad_y = float(label_ovr.get("padding_y") or pad_y)
-            # Fill with precedence chain (per-rule > theme color > palette).
-            eff_fill, eff_fill_opacity = self._resolve_label_fill(config, i, p.side, label_ovr if label_ovr else None)
-            # Pattern fill (per-rule > global theme default).
-            eff_pattern = label_ovr.get("pattern") or default_label_pattern
-            eff_pattern_opacity = float(label_ovr.get("pattern_opacity") or default_label_pattern_opacity)
-
-            # Label box — draw rect first, then optional pattern overlay.
-            self._draw_rect(
-                p.x_label,
-                p.y_label,
-                p.label_w,
-                p.label_h,
-                fill=eff_fill,
-                stroke=eff_label_stroke,
-                fill_opacity=eff_fill_opacity,
-                stroke_width=eff_label_sw,
-                rx=eff_label_rx,
-                css_class="ec-callout-box",
+            # The bar: name, notes, icon and (inline) the event's date; no
+            # continuation arrows, no WBS, and a single day has no end date.
+            default_icon = (theme.icons.milestone if ev.milestone else theme.icons.event).name
+            icon = sr.icon if sr.icon is not None else (ev.icon or sr.marker_icon or default_icon or "")
+            content = bar_content(config, ev, icon=icon)
+            # pit.date_placement decides the date, not durations.dates.show_start.
+            start_date = start_compact = ""
+            if inline_date:
+                with contextlib.suppress(arrow.ParserError, ValueError, TypeError):
+                    day = arrow.get(str(ev.start)[:8], "YYYYMMDD")
+                    bar_fmt = theme.durations.dates.format
+                    start_date = format_arrow_date(day, bar_fmt)
+                    start_compact = format_arrow_date(day, compact_date_format(bar_fmt))
+            content = dataclasses.replace(
+                content,
+                wbs="",
+                start_date=start_date,
+                start_date_compact=start_compact,
+                end_date="",
+                end_date_compact="",
+                continues_before=False,
+                continues_after=False,
             )
-            if eff_pattern:
-                pat_id = self._ensure_svg_pattern_def(eff_pattern, eff_label_stroke, config)
-                if pat_id:
-                    self.drawing.append(
-                        drawsvg.Raw(
-                            f'<rect x="{p.x_label:.2f}" y="{p.y_label:.2f}" '
-                            f'width="{p.label_w:.2f}" height="{p.label_h:.2f}" '
-                            f'fill="url(#{pat_id})" '
-                            f'fill-opacity="{eff_pattern_opacity}" '
-                            f'rx="{eff_label_rx:.2f}" stroke="none" '
-                            f'class="ec-pit-label-pattern"/>'
-                        )
+            rows = max(1, rows_for_height(requested_rows, p.label_h, appearance.style))
+            plan = plan_bar(config, content, appearance, p.label_w, rows)
+            draw_duration_bar(self, config, plan, appearance, p.x_label, p.y_label, p.label_w, p.label_h, event=ev)
+            record_bar_notices(self, ev, bar_exceptions(plan, content, requested_rows))
+
+            if axis_date:
+                # Date on the opposite side of the axis from the bar,
+                # anchored at the marker (not the displaced bar).
+                try:
+                    date_text = format_arrow_date(arrow.get(ev.start, "YYYYMMDD"), date_fmt)
+                except Exception:
+                    date_text = ""
+                if date_text:
+                    date_side = opposite(p.side)
+                    if direction is Orientation.HORIZONTAL:
+                        if date_side is Side.PRIMARY:
+                            dx, dy = p.x_dot, p.y_dot - date_offset
+                        else:
+                            dx, dy = p.x_dot, p.y_dot + date_offset + date_size
+                        anchor = "middle"
+                    else:
+                        if date_side is Side.PRIMARY:
+                            dx = p.x_dot + date_offset
+                            dy = p.y_dot + date_size * 0.35
+                            anchor = "start"
+                        else:
+                            dx = p.x_dot - date_offset
+                            dy = p.y_dot + date_size * 0.35
+                            anchor = "end"
+                    self._draw_text(
+                        dx,
+                        dy,
+                        date_text,
+                        date_font,
+                        date_size,
+                        fill=date_color,
+                        anchor=anchor,
+                        css_class="ec-event-date",
                     )
-
-            # Label text — name, optional notes, then the inline date.
-            tx = p.x_label + eff_pad_x
-            ty = p.y_label + eff_pad_y + name_size
-            text_max_w = max(8.0, p.label_w - 2 * eff_pad_x)
-
-            # Resolve the (pre-computed) label-box icon for this event.
-            # When present, draw it on the same baseline as the name and
-            # shift the name's starting x to the right by icon + gap.
-            label_icon_svg = (getattr(self, "_pit_label_icons", {}) or {}).get(i)
-            label_icon_sz = float(getattr(self, "_pit_label_icon_size", 0.0) or 0.0)
-            label_icon_gp = float(getattr(self, "_pit_label_icon_gap", 0.0) or 0.0)
-            name_tx = tx
-            if label_icon_svg and label_icon_sz > 0:
-                # Vertical center of the name's cap-height row (visually).
-                icon_y_center = ty - name_size * 0.35
-                draw_label_icon(
-                    self._drawing,
-                    label_icon_svg,
-                    x_left=tx,
-                    y_center=icon_y_center,
-                    size=label_icon_sz,
-                    color=color,
-                    strip_svg_wrapper=self._strip_svg_wrapper,
-                )
-                label_icon_name = (
-                    sr.icon
-                    or ev.icon
-                    or (config.theme_v3.icons.milestone.name if ev.milestone else config.theme_v3.icons.event.name)
-                )
-                with self._event_scope(ev):
-                    self._record_icon(label_icon_name, color, None, "milestone" if ev.milestone else "event")
-                # Push the name right so it clears the icon.
-                shift = label_icon_sz + label_icon_gp
-                name_tx = tx + shift
-                # Keep the *name* text from being clipped by the icon.
-                name_max_w = max(8.0, text_max_w - shift)
-            else:
-                name_max_w = text_max_w
-
-            self._draw_text(
-                name_tx,
-                ty,
-                ev.task_name,
-                name_font,
-                name_size,
-                fill=eff_label_text_color,
-                anchor="start",
-                max_width=name_max_w,
-                css_class="ec-event-name",
-            )
-            line_y = ty
-            if show_notes and ev.notes:
-                line_y += notes_size * 1.2
-                self._draw_text(
-                    tx,
-                    line_y,
-                    ev.notes,
-                    notes_font,
-                    notes_size,
-                    fill=eff_label_notes_color,
-                    anchor="start",
-                    max_width=text_max_w,
-                    css_class="ec-event-notes",
-                )
-
-            try:
-                day = arrow.get(ev.start, "YYYYMMDD")
-                date_text = format_arrow_date(day, date_fmt)
-            except Exception:
-                date_text = ""
-
-            if date_text and date_placement == "inline":
-                # Date as a line inside the box, below name/notes. The box
-                # was sized to fit it, so it inherits the boxes' spacing.
-                line_y += date_size * 1.2
-                self._draw_text(
-                    tx,
-                    line_y,
-                    date_text,
-                    date_font,
-                    date_size,
-                    fill=date_color,
-                    anchor="start",
-                    max_width=text_max_w,
-                    css_class="ec-event-date",
-                )
-            elif date_text and date_placement == "axis":
-                # Date on the opposite side of the axis from the label,
-                # anchored at the marker (not the displaced label).
-                date_side = opposite(p.side)
-                if direction is Orientation.HORIZONTAL:
-                    if date_side is Side.PRIMARY:
-                        dx, dy = p.x_dot, p.y_dot - date_offset
-                    else:
-                        dx, dy = p.x_dot, p.y_dot + date_offset + date_size
-                    anchor = "middle"
-                else:
-                    if date_side is Side.PRIMARY:
-                        dx = p.x_dot + date_offset
-                        dy = p.y_dot + date_size * 0.35
-                        anchor = "start"
-                    else:
-                        dx = p.x_dot - date_offset
-                        dy = p.y_dot + date_size * 0.35
-                        anchor = "end"
-                self._draw_text(
-                    dx,
-                    dy,
-                    date_text,
-                    date_font,
-                    date_size,
-                    fill=date_color,
-                    anchor=anchor,
-                    css_class="ec-event-date",
-                )
 
             self.drawing.append(drawsvg.Raw("</g>"))
 

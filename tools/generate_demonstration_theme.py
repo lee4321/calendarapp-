@@ -53,7 +53,6 @@ EXAMPLES: dict[str, Any] = {
     "timeline.events.row_gap": 10,
     "timeline.labella.min_pos": 20,
     "timeline.labella.max_pos": 1000,
-    "pit.label.icon_size": 11,
     "blockplan.band_label_column_ratio": 0.08,
     "timescale.views.timeline.text.size": 7,
     "timescale.views.timeline.units": {"month": {"size": 9, "color": "navy"}},

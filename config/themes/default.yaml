@@ -130,6 +130,10 @@ timeline:
 
 compact_plan: {}
 
+pit:
+  # Every event box is a duration bar this many points long.
+  box_length: 144
+
 blockplan:
   show_unmatched_lane: false
   unmatched_lane_name: Other

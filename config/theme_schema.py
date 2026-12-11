@@ -1065,18 +1065,14 @@ class Timeline:
 
 
 @dataclass
-class PitLabel:
-    padding_x: float = 6.0
-    padding_y: float = 3.0
-    icon_size: float | None = None
-    icon_gap: float = 4.0
-
-
-@dataclass
 class Pit:
     #: Overrides ``durations.bar_rows`` in this view; unset follows it.
     bar_rows: BarRows | None = None
     label_side: Side = "both"
+    #: Length of every event's box, in points.  Each box is a standard duration bar (no
+    #: continuation arrows, no WBS) running across the page, so in a vertical diagram this is
+    #: its width away from the axis.
+    box_length: float = 144.0
     #: ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run
     #: past it) with straight leaders; ``labella`` force-solves box positions.
     placement: Literal["packed", "labella"] = "packed"
@@ -1090,7 +1086,10 @@ class Pit:
     date_offset: float = 6.0
     date_placement: str = "inline"
     labella: Labella = field(default_factory=lambda: Labella(layer_gap=50.0, node_height=24.0, density=0.5))
-    label: PitLabel = field(default_factory=PitLabel)
+
+    def __post_init__(self) -> None:
+        if self.box_length <= 0:
+            raise ValueError("box_length must be > 0")
 
 
 @dataclass

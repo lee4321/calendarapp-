@@ -150,7 +150,6 @@ def _pack_side(
     side: Side,
     config: CalendarConfig,
     pos_for_day: Callable[[arrow.Arrow], float],
-    extra: Callable[[Event], float],
     min_layer_gap: float,
     label_bounds: tuple[float, float] | None,
 ) -> list[CalloutPlacement]:
@@ -163,7 +162,7 @@ def _pack_side(
     else:
         u_min, u_max = 0.0, axis_length
 
-    extent_v = _renderer_node_height(events, config, orientation, extra_width_for_event=extra)
+    extent_v = _renderer_node_height(events, config, orientation)
     row_gap = _row_gap(config)
     box_gap = max(0.0, float(config.theme_v3.pit.box_gap or 0.0))
     v0 = max(row_gap, float(min_layer_gap))
@@ -176,7 +175,7 @@ def _pack_side(
         except (arrow.ParserError, ValueError, TypeError):
             continue
         u_date = pos_for_day(day)
-        extent_u = _node_along_axis_extent(ev, config, orientation, extra_name_width=extra(ev))
+        extent_u = _node_along_axis_extent(ev, config, orientation)
         lo = u_date if u_date + extent_u <= u_max else u_max - extent_u
         lo = max(lo, u_min)
         items.append(_Item(ev, u_date, lo, lo + extent_u))
@@ -220,7 +219,6 @@ def pack_pit_callouts(
     side: Side,
     config: CalendarConfig,
     pos_for_day: Callable[[arrow.Arrow], float],
-    extra_width_for_event: Callable[[Event], float] | None = None,
     min_layer_gap: float = 0.0,
     label_bounds: tuple[float, float] | None = None,
 ) -> list[CalloutPlacement]:
@@ -232,11 +230,6 @@ def pack_pit_callouts(
     come first, then secondary, each in ``events.item_placement_order``.
     """
 
-    def extra(ev: Event) -> float:
-        if extra_width_for_event is None:
-            return 0.0
-        return float(extra_width_for_event(ev) or 0.0)
-
     def pack(group: Sequence[Event], concrete: Side) -> list[CalloutPlacement]:
         return _pack_side(
             group,
@@ -246,7 +239,6 @@ def pack_pit_callouts(
             side=concrete,
             config=config,
             pos_for_day=pos_for_day,
-            extra=extra,
             min_layer_gap=min_layer_gap,
             label_bounds=label_bounds,
         )

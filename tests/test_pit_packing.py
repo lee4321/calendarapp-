@@ -107,7 +107,8 @@ def test_box_near_the_end_is_right_aligned_to_the_diagram_edge(tmp_path):
 def test_every_leader_is_straight(tmp_path, direction, side):
     dates = ["20260105", "20260110", "20260112", "20260401", "20260402", "20261101", "20261228"]
     events = [_ev(f"Event number {i}", d) for i, d in enumerate(dates)]
-    placed = _pack(tmp_path, events, direction=direction, side=side)
+    # Short enough that only the last box is right-aligned.
+    placed = _pack(tmp_path, events, direction=direction, side=side, pit_box_length=100.0)
     assert len(placed) == len(events)
     _assert_straight(placed)
     assert _crossings(placed) == []
@@ -120,21 +121,6 @@ def test_overlapping_events_stack_latest_nearest_without_crossings(tmp_path):
     for p in placed.values():
         assert p.x_label == pytest.approx(p.x_dot)
     assert _crossings(placed.values()) == []
-
-
-def test_right_aligned_box_never_covers_a_leader(tmp_path):
-    # The late box is right-aligned and reaches back over the earlier, short
-    # event's date; one of them has to give way so no leader runs through it.
-    events = [_ev("A very long right aligned milestone title here", "20261225"), _ev("Short", "20261120")]
-    placed = _pack(tmp_path, events)
-    late = next(p for p in placed if p.event.task_name != "Short")
-    assert late.x_label + late.label_w == pytest.approx(BOUNDS[1])
-    assert late.x_label < _pos(arrow.get("20261120", "YYYYMMDD")) + ORIGIN[0]
-    assert _crossings(placed) == []
-    # The short box opened a row *inside* the late one to keep its leader clear.
-    short = next(p for p in placed if p.event.task_name == "Short")
-    assert (short.layer, late.layer) == (0, 1)
-    _assert_straight(placed)
 
 
 def test_two_right_aligned_boxes_cross_at_most_once(tmp_path):
@@ -171,6 +157,13 @@ def test_row_gap_falls_back_to_labella_layer_gap(tmp_path):
     assert _across(q)[0] == pytest.approx(9.0)
 
 
+def test_every_box_has_the_theme_length(tmp_path):
+    events = [_ev("A", "20260105"), _ev("A much longer event name", "20260601")]
+    for direction in (Orientation.HORIZONTAL, Orientation.VERTICAL):
+        placed = _pack(tmp_path, events, direction=direction, pit_box_length=123.0)
+        assert {round(p.label_w, 6) for p in placed} == {123.0}
+
+
 def test_vertical_box_starts_at_its_date(tmp_path):
     (p,) = _pack(tmp_path, [_ev("Kick-off", "20260301")], direction=Orientation.VERTICAL)
     assert p.y_label == pytest.approx(p.y_dot)
@@ -184,7 +177,7 @@ def test_vertical_box_starts_at_its_date(tmp_path):
 
 def _render(tmp_path, placement: str) -> str:
     config = _make_config(tmp_path)
-    set_fields(config, pit_placement=placement)
+    set_fields(config, pit_placement=placement, pit_box_length=60.0)
     dates = ["20260115", "20260118", "20260601", "20261015", "20261222", "20261229"]
     events = [{"Task_Name": f"Event {i}", "Start": d, "End": d} for i, d in enumerate(dates)]
     PITRenderer().render(config, PITLayout().calculate(config), events, _DummyDB())
@@ -200,7 +193,7 @@ def _leader_xs(svg: str) -> list[tuple[float, float]]:
 
 
 def _box_xs(svg: str) -> list[float]:
-    return [float(x) for x in re.findall(r'<rect x="([0-9.]+)"[^>]*ec-callout-box', svg)]
+    return [float(x) for x in re.findall(r'<rect x="([0-9.]+)"[^>]*ec-duration-bar', svg)]
 
 
 def _starting_on_a_leader(svg: str) -> int:
@@ -215,8 +208,8 @@ def test_packed_render_draws_straight_start_aligned_leaders(tmp_path):
     assert len(leaders) == 6
     for first, last in leaders:
         assert first == pytest.approx(last, abs=0.01)
-    # All but the right-aligned last box start on their leader.
-    assert _starting_on_a_leader(svg) >= 5
+    # All but the two late-December boxes, right-aligned to the edge, start on their leader.
+    assert _starting_on_a_leader(svg) == 4
 
 
 def test_labella_placement_still_available(tmp_path):
