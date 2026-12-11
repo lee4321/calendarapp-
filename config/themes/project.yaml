@@ -7,14 +7,14 @@ theme:
   description: The default look
 
 palettes:
-  default: 12CB5                 # all views
+  default: 12colors18                 # all views
   views:                         # optional overrides
     timeline: rdylgn              # one palette for this view
     weekly: { month: Pastel1 }   # override only the month tints
 
 fonts:
   # [text]
-  family: SofiaSansExtraCondensed-Regular
+  family: FiraSansExtraCondensed-Light
 
 text:
   # Text on a duration bar takes black or white, whichever reads on the bar.
@@ -168,6 +168,7 @@ gantt:
   header_row_height: 14.0
   indent_per_level: 5.0
   columns:
+    - { field: link_ref, header: Ref, width: 0.03, align: middle, render: icon }
     - { field: wbs,              header: WBS,       width: 0.08 }
     - { field: name,             header: Task Name, width: 0.3, max_lines: 2, indent: true }
     - { field: percent_complete, header: '%',       width: 0.04, align: end, format: '{:.0%}' }

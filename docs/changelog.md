@@ -2,6 +2,7 @@
 
 One or two sentences per change, with the commit that made it; the commit message holds the detail (`git show <sha>`). Newest first.
 
+- 2026-12-11 themes: `timescale.views.<view>` overrides the timeband text (`text`, and per unit `units`) for one view; it beats each row's own `text` there and is folded into the rows when the theme loads.
 - 2026-12-09 blockplan: `blockplan.show_events: false` leaves single-day events and milestones out and lets duration bars fill each lane; `--noevents` now reclaims that space too.
 - 2026-12-09 blockplan: `blockplan.max_lanes` splits the swimlanes across pages (`_p2`, `_p3` …), each over the same dates; header, footer and watermark text take `[page]` and `[pages]` (gantt too), and continuation-page handling moves into `BaseSVGRenderer`.
 - 2026-12-02 ccc2914 compactplan: duration bars take their colour from their WBS group, ahead of the event's own `Color`; the default theme groups at `durations.wbs_group_depth: 1`.

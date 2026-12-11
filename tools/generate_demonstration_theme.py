@@ -55,6 +55,8 @@ EXAMPLES: dict[str, Any] = {
     "timeline.labella.max_pos": 1000,
     "pit.label.icon_size": 11,
     "blockplan.band_label_column_ratio": 0.08,
+    "timescale.views.timeline.text.size": 7,
+    "timescale.views.timeline.units": {"month": {"size": 9, "color": "navy"}},
     "blockplan.duration_row_gap": 3,
     "compact_plan.header_bottom_y": 40,
     "candybar.suppress_weekends": True,

@@ -224,7 +224,9 @@ def _coerce(tp: Any, value: Any, path: str, *, font_registry: typing.Container[s
         if not isinstance(value, Mapping):
             raise _wrong(path, "a mapping", value)
         return {
-            str(_coerce(key_t, k, path, font_registry=font_registry)) if key_t is str else k: _coerce(
+            str(_coerce(key_t, k, path, font_registry=font_registry))
+            if key_t is str
+            else _coerce(key_t, k, _join(path, str(k)), font_registry=font_registry): _coerce(
                 val_t, v, _join(path, str(k)), font_registry=font_registry
             )
             for k, v in value.items()

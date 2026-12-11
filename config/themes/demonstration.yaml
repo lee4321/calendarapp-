@@ -1528,6 +1528,188 @@ timescale:
   # Alignment of the row headings in the label column.
   # [one of: start | middle | end]
   heading_align: end
+  # Text overrides for one view; they beat every row's own ``text`` there.
+  views:
+    # [a block (may be left unset)]
+    weekly:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    mini_calendar:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    candybar:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    timeline:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: 7
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {month: {color: navy, size: 9}}
+    # [a block (may be left unset)]
+    pit:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    compact_plan:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    blockplan:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    gantt:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
+    # [a block (may be left unset)]
+    excelblockplan:  # unset by default; the block below shows its keys
+      # Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+      text:
+        # [text (may be left unset)]
+        font: null
+        # [a number (may be left unset)]
+        size: null
+        # [text (may be left unset)]
+        color: null
+        # [a number (may be left unset)]
+        opacity: null
+        # [one of: start | middle | end (may be left unset)]
+        align: null
+        # Degrees; ``None`` lets a vertical axis pick bottom-to-top.
+        # [a number (may be left unset)]
+        rotation: null
+      # Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+      # [a mapping]
+      units: {}
 today:
   # [true | false]
   show: true

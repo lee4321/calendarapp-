@@ -33,6 +33,8 @@ def _missing(cls: type, data: dict, path: str) -> list[str]:
         if f.name not in data:
             out.append(where)
             continue
+        if typing.get_origin(hints[f.name]) is dict:
+            continue  # a mapping's keys are the theme's own (units, papers): nothing to show
         inner = _dataclass_of(hints[f.name])
         value = data[f.name]
         if inner is None or value is None:

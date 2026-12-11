@@ -1162,6 +1162,23 @@ A row's `unit` is one of `date`, `dow`, `week`, `month`, `quarter`, `year`, `fis
 
 A label wider than its cell is compressed to fit, never dropped. A view draws the rows its geometry can express and ignores the rest; a `fiscal_period` row has nothing to show — and is dropped — unless `--fiscal` supplies a fiscal calendar.
 
+#### Timescale text for one view
+
+Text that reads well in a table band can be too large on an axis or a candybar strip. `timescale.views` holds text for one view (keys named like the view blocks: `weekly`, `mini_calendar`, `candybar`, `timeline`, `pit`, `compact_plan`, `blockplan`, `gantt`, `excelblockplan`). `text` applies to every row in that view, and `units` to the rows of one unit; each takes the keys of a row's `text` (`font`, `size`, `color`, `opacity`, `align`, `rotation`).
+
+```yaml
+timescale:
+  primary:
+    - { unit: month, format: MMMM, height: 12, text: { color: navy, size: 12 } }
+    - { unit: date,  format: D,    height: 10 }
+  views:
+    timeline:
+      text:  { size: 7 }               # every row, timeline only
+      units: { month: { size: 9 } }    # month rows, timeline only
+```
+
+For each field the most specific setting wins: the view's `units` entry, the view's `text`, the row's own `text`, then `text.band_label`. A field left unset falls through, so the month row above keeps its navy colour in the timeline. The view's `text` is also laid over `text.band_label` for that view, so the row headings and the Excel header rows follow it.
+
 ### Today, holidays, fiscal
 
 - **`today`**: `show`, `date` (pin "today" to `YYYYMMDD`), `label`, `label_position`, `label_offset`, `length`, `direction`; the line is `lines.today` and its label `text.today_label`. `today.highlight` (`show`, `color`, `opacity`) fills the current day's box in weekly and mini views.
