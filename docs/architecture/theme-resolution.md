@@ -69,3 +69,13 @@ colour their otherwise fixed bars and labels from it.
 `shared/palettes.resolve_theme_palettes` turns the `palettes:` section into
 concrete color lists (month, fiscal, group) once per run; partial overrides
 merge over palette-derived maps.
+
+## Timescale text per view
+
+`load_run_theme` then calls `shared/timescale_views.apply_view_timescale` with
+the command name. It folds `timescale.views.<view>` into the rows: each row's
+`text` becomes, field by field, the view's `units[<unit>]` entry over the view's
+`text` over the row's own `text`. The view's `text` is also laid over
+`text.band_label` (a view `size` clears `size_by_paper`). `timescale.views` is
+emptied in the result, so renderers keep reading `row.text` and
+`text.band_label` via `renderers/timescale.row_text_style`, unchanged.

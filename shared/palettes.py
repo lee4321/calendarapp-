@@ -16,8 +16,13 @@ BUILTIN_PALETTES: dict[str, str | list[str]] = {
     "event": ["lightskyblue", "gold", "tomato", "springgreen", "plum", "khaki"],
 }
 
-#: ``palettes.views`` key of each command whose key is not the command name.
+#: ``palettes.views`` / ``timescale.views`` key of each command whose key is not the command name.
 _VIEW_KEYS = {"mini": "mini_calendar", "mini-icon": "mini_calendar", "compactplan": "compact_plan"}
+
+
+def view_block_key(view: str | None) -> str:
+    """The ``views`` key (``palettes.views``, ``timescale.views``) of *view*, a command or view-block name."""
+    return _VIEW_KEYS.get(view or "", view or "")
 
 
 def effective_palettes(palettes: Any, view: str | None = None) -> Any:
@@ -32,8 +37,7 @@ def effective_palettes(palettes: Any, view: str | None = None) -> Any:
     """
     from config.theme_schema import PaletteSet, ViewPalettes
 
-    key = _VIEW_KEYS.get(view or "", view or "")
-    over = getattr(palettes.views, key, None)
+    over = getattr(palettes.views, view_block_key(view), None)
     if over is None:
         over = PaletteSet()
     elif not isinstance(over, PaletteSet):

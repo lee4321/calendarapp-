@@ -497,6 +497,34 @@ class AxisSpec:
 
 
 @dataclass
+class ViewTimescale:
+    """Timescale text for one view.  It beats every row's own ``text`` in that view alone.
+
+    A field left unset falls through to the row's ``text``, then ``text.band_label``.
+    """
+
+    #: Text for every row in this view.  Also laid over ``text.band_label`` for this view.
+    text: RowText = field(default_factory=RowText)
+    #: Text for the rows of one unit in this view, over ``text``, e.g. ``{month: {size: 9}}``.
+    units: dict[Unit, RowText] = field(default_factory=dict)
+
+
+@dataclass
+class TimescaleViews:
+    """Per-view timescale text, named like the view blocks.  ``mini_calendar`` also serves mini-icon."""
+
+    weekly: ViewTimescale | None = None
+    mini_calendar: ViewTimescale | None = None
+    candybar: ViewTimescale | None = None
+    timeline: ViewTimescale | None = None
+    pit: ViewTimescale | None = None
+    compact_plan: ViewTimescale | None = None
+    blockplan: ViewTimescale | None = None
+    gantt: ViewTimescale | None = None
+    excelblockplan: ViewTimescale | None = None
+
+
+@dataclass
 class Timescale:
     """The one declaration of timebands, ticks and the axis, used by every view.
 
@@ -513,6 +541,8 @@ class Timescale:
     min_segment_width: float = 3.0
     #: Alignment of the row headings in the label column.
     heading_align: Align = "end"
+    #: Text overrides for one view; they beat every row's own ``text`` there.
+    views: TimescaleViews = field(default_factory=TimescaleViews)
 
     def __post_init__(self) -> None:
         if self.min_segment_width < 0:

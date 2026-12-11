@@ -400,8 +400,9 @@ def load_run_theme(config: CalendarConfig, name: str | None, view: str | None = 
     from config.config import parse_length_to_points
     from config.theme_loader import load_theme
     from shared.palettes import apply_view_palettes
+    from shared.timescale_views import apply_view_timescale
 
-    config.theme_v3 = apply_view_palettes(load_theme(name or "default"), view)
+    config.theme_v3 = apply_view_timescale(apply_view_palettes(load_theme(name or "default"), view), view)
     margin = config.theme_v3.layout.margin
     sides = {"left": "margin_left", "right": "margin_right", "top": "margin_top", "bottom": "margin_bottom"}
     for side, attr in sides.items():
