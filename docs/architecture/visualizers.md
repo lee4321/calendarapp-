@@ -58,8 +58,13 @@ axis. Month ticks, optional timebands (horizontal only), today line.
 
 ## pit — points-in-time poster
 
-Milestone/event dots on an axis with labella-placed label boxes on one or
-both sides. Sibling of timeline's adapter with PIT extras: inline dates
+Milestone/event dots on an axis with label boxes on one or both sides.
+`pit.placement: packed` (default, `visualizers/pit/packing.py`) starts each
+box on its date — right-aligned at the drawable edge when it would run
+past it — with straight perpendicular leaders; rows are packed latest date
+first, and a row may be opened between existing ones, so no leader passes
+behind another box. `labella` force-places the boxes instead
+(`visualizers/pit/labella_adapter.py`). Sibling of timeline's adapter with PIT extras: inline dates
 in the label box, label icons, leader-path perpendicular stubs so
 arrowheads sit flush, and a soft cap of 80 events/side (warns, still
 renders).

@@ -2139,6 +2139,17 @@ pit:
   bar_rows: null
   # [one of: primary | secondary | both]
   label_side: both
+  # ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run past
+  # it) with straight leaders; ``labella`` force-solves box positions.
+  # [one of: packed | labella]
+  placement: packed
+  # Packed only: clear space between rows of boxes; unset follows ``labella.layer_gap``.
+  # [a number (may be left unset)]
+  row_gap: null
+  # Packed only: clear space between two boxes sharing a row.
+  # [a number]
+  box_gap: 2.0
+  # Labella only: where the box sits relative to its solved position.
   # [one of: start | center | end]
   leader_label_anchor: center
   # Distance of the date text from its label, and where it sits.

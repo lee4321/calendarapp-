@@ -2,7 +2,7 @@
 PIT (Points in Time) SVG renderer.
 
 Phase 1 MVP: horizontal axis, single-side labels (PRIMARY), event dots,
-labella bezier leaders, label boxes, and label text.
+leaders, label boxes (packed or labella-placed), and label text.
 
 Later phases add: vertical direction, Side.BOTH, opposite-side date
 labels, milestones, custom marker icons, SVG marker-start/end on axis +
@@ -36,7 +36,7 @@ from renderers.timescale import (
     plan_axis_scale,
 )
 from renderers.today_line import draw_today
-from shared.callouts import evaluate_callout_style, leader_ends, leader_style
+from shared.callouts import LeaderEnds, evaluate_callout_style, leader_ends, leader_style
 from shared.data_models import Event
 from shared.date_utils import format_arrow_date
 from shared.orientation import Orientation, Side, opposite
@@ -53,6 +53,7 @@ from visualizers.pit.markers import (
     resolve_label_icon,
     resolve_marker,
 )
+from visualizers.pit.packing import pack_pit_callouts
 
 if TYPE_CHECKING:
     from config.config import CalendarConfig
@@ -64,6 +65,28 @@ if TYPE_CHECKING:
 # coords). 0.04 = 4% margin on each end so the first/last dot has space
 # to draw without colliding with the page margin.
 _AXIS_INSET: float = 0.04
+
+
+def _past_rounded_corner(ends: LeaderEnds, p: PITPlacement, direction: Orientation, rx: float) -> tuple[float, float]:
+    """Where a straight leader should stop so it meets a rounded box's border.
+
+    A leader landing exactly on a corner of the box's axis-facing edge stops
+    at the corner of the box's bounding rect, which the rounded outline cuts
+    off.  Running it ``rx`` further from the axis carries it onto the box's
+    straight side, so the line and the border meet without a gap.  Leaders
+    that land mid-edge are returned unchanged.
+    """
+    if rx <= 0:
+        return ends.end
+    horizontal = direction is Orientation.HORIZONTAL
+    along = ends.end[0] if horizontal else ends.end[1]
+    lo = p.x_label if horizontal else p.y_label
+    hi = lo + (p.label_w if horizontal else p.label_h)
+    if abs(along - lo) > 1e-6 and abs(along - hi) > 1e-6:
+        return ends.end
+    reach = min(rx, (p.label_h if horizontal else p.label_w) / 2.0)
+    away = ends.start_heading
+    return (ends.end[0] + away[0] * reach, ends.end[1] + away[1] * reach)
 
 
 def _xml_escape(s: str) -> str:
@@ -230,18 +253,39 @@ class PITRenderer(BaseSVGRenderer):
         def _extra_width_for_event(ev: Event) -> float:
             return icon_extra if event_icon_svgs.get(id(ev)) else 0.0
 
-        # 6) Ask labella to place the callouts, with reserved icon space.
-        placements = layout_pit_callouts(
-            point_events,
-            axis_origin=axis_origin,
-            axis_length=axis_length,
-            direction=direction,
-            side=side,
-            config=config,
-            pos_for_day=pos_for_day,
-            extra_width_for_event=_extra_width_for_event,
-            min_layer_gap=scale.beside_height(*((Side.PRIMARY, Side.SECONDARY) if side is Side.BOTH else (side,))),
-        )
+        # 6) Place the callouts, with reserved icon space: start-aligned
+        #    packing, or labella's force solve.
+        min_layer_gap = scale.beside_height(*((Side.PRIMARY, Side.SECONDARY) if side is Side.BOTH else (side,)))
+        if theme.pit.placement == "packed":
+            # Boxes that cannot start on their date are right-aligned to the
+            # drawable area's far edge, less half the box stroke so the border
+            # stays on the page.
+            half_stroke = float(theme.boxes.callout.stroke_width) / 2.0
+            lo, hi = (area_x, area_x + area_w) if direction is Orientation.HORIZONTAL else (area_y, area_y + area_h)
+            placements = pack_pit_callouts(
+                point_events,
+                axis_origin=axis_origin,
+                axis_length=axis_length,
+                direction=direction,
+                side=side,
+                config=config,
+                pos_for_day=pos_for_day,
+                extra_width_for_event=_extra_width_for_event,
+                min_layer_gap=min_layer_gap,
+                label_bounds=(lo + half_stroke, hi - half_stroke),
+            )
+        else:
+            placements = layout_pit_callouts(
+                point_events,
+                axis_origin=axis_origin,
+                axis_length=axis_length,
+                direction=direction,
+                side=side,
+                config=config,
+                pos_for_day=pos_for_day,
+                extra_width_for_event=_extra_width_for_event,
+                min_layer_gap=min_layer_gap,
+            )
 
         # Map placement index → StyleResult so callout drawing can read it.
         per_event_styles: dict[int, StyleResult] = {
@@ -392,6 +436,7 @@ class PITRenderer(BaseSVGRenderer):
         date_offset = float(config.theme_v3.pit.date_offset)
         date_fmt = theme.events.date.format
         date_placement = config.theme_v3.pit.date_placement
+        packed = config.theme_v3.pit.placement == "packed"
 
         for i, p in enumerate(placements):
             ev = p.event
@@ -414,11 +459,16 @@ class PITRenderer(BaseSVGRenderer):
 
             # Leader: dot to label box, styled by lines.leader (+ side colour, + rule override).
             ends = leader_ends((p.x_dot, p.y_dot), (p.x_label, p.y_label, p.label_w, p.label_h), p.side, direction)
+            leader_end = ends.end
+            if packed:
+                leader_end = _past_rounded_corner(
+                    ends, p, direction, float(label_ovr.get("corner_radius") or default_label_rx)
+                )
             draw_line(
                 self,
                 leader_style(config.theme_v3, p.side, leader_ovr),
                 ends.start,
-                ends.end,
+                leader_end,
                 start_heading=ends.start_heading,
                 end_heading=ends.end_heading,
                 css_class="ec-callout-leader",

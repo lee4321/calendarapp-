@@ -61,7 +61,7 @@ timescale:
   primary:
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12} }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 10} }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
     - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
@@ -69,7 +69,7 @@ timescale:
     - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
     - { unit: date,           label: Date,           format: D,               height: 10 }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
-    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12 } }
+    - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 10 } }
 #    - { unit: fiscal_period,  label: Fiscal Period,  format: '{prefix}{period_short}', end_format: '{period_short} End', height: 12 }
 #    - { unit: fiscal_quarter, label: Fiscal Quarter, format: 'Q{q}-FY{fy2}', height: 12 }
   # Text for one view; beats each row's own `text` there.  The size-12 month labels suit the
@@ -77,6 +77,7 @@ timescale:
   views:
     timeline: { units: { month: { size: 9 } } }
     pit:      { units: { month: { size: 9 } } }
+    candybar: { units: { month: { size: 24, rotation: 90 } } }
 
 holidays:
   federal: { color: red, opacity: 0.25, icon: flag-duotone }
@@ -134,6 +135,15 @@ timeline:
     row_gap: 9
 
 compact_plan: {}
+
+pit:
+  labella:
+    layer_gap: 30.0
+    node_height: 24.0
+    density: 0.5
+
+
+
 
 blockplan:
   show_unmatched_lane: false

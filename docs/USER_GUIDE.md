@@ -18,7 +18,7 @@ This guide is generated from the current codebase (`ecalendar.py`, `cli/args.py`
 | `candybar` | Generate a vertical year-strip calendar SVG: one row per ISO week, a week-number column, day-of-month cells, and a merged month-name box spanning each month's rows. |
 | `text-mini` | Generate a text mini calendar. |
 | `timeline` | Generate a timeline SVG. |
-| `pit` | Generate a Points-in-Time SVG (clean axis + marker-per-event + bezier leaders). |
+| `pit` | Generate a Points-in-Time SVG (clean axis + marker-per-event + start-aligned label boxes with straight leaders). |
 | `blockplan` | Generate a blockplan SVG. |
 | `gantt` | Generate a Gantt chart SVG: task table on the left, timescale on the right, with duration bars, percent-complete lines, milestones, rollup brackets and dependency arrows. |
 | `compactplan` | Generate a compressed activities timeline SVG showing durations as colored lines above/below a central axis, colored by WBS group. |
@@ -1250,7 +1250,7 @@ Each view block holds structure only, for example:
 | `mini_calendar` | `icon_set`, `title_format`, `show_adjacent`, `adjacent_month_*`, `circle_milestones`, `event_icon_scale`, `event_icon_opacity`, `grid_lines`, `month_outline`, `glyphs` |
 | `candybar` | `row_height`, `cell_width`, `weeknum_col_ratio`, `month_col_ratio`, `week_start`, `suppress_weekends`, `show_week_numbers`, `max_rows_per_page`, `grid_lines`, `month_shading` |
 | `timeline` | `label_side`, `duration_side`, offsets, `labella`, `events` and `durations` box sizing |
-| `pit` | `label_side`, `leader_label_anchor`, `date_offset`, `date_placement`, `labella`, `label` padding and icon |
+| `pit` | `label_side`, `placement`, `row_gap`, `box_gap`, `leader_label_anchor`, `date_offset`, `date_placement`, `labella`, `label` padding and icon |
 | `compact_plan` | bar line width, date column ratio, lane spacing, milestone flag size, legend texts |
 | `blockplan` | column ratios, swimlanes, unmatched lane, lane label alignment, bar height and gap |
 | `gantt` | table width, row heights, indent, bar height, `min_day_width`, `marks` (icon names), `columns`, `show_dependencies` |
@@ -1345,7 +1345,7 @@ The `pit` subcommand generates a clean **Points-in-Time** SVG: a single axis lin
 
 ### Visual aesthetic
 
-A single horizontal (or vertical) axis spans the project date range. Each event appears as a marker (filled circle, diamond, or DB icon glyph) on the axis, with a curved leader rising to a labeled box on the primary or secondary side. The box holds the event name, optional notes, and (by default) the date — see `pit.date_placement` to move the date onto the axis or hide it. An optional "today" line crosses the axis as a perpendicular dashed rule.
+A single horizontal (or vertical) axis spans the project date range. Each event appears as a marker (filled circle, diamond, or DB icon glyph) on the axis, with a straight leader rising to a labeled box on the primary or secondary side. Each box starts on its event's date, and its leader meets the box's lower-left corner; a box that would run past the edge of the page is right-aligned to that edge instead, and its leader meets the lower edge above its date. Overlapping boxes stack outward, latest date nearest the axis, so no leader passes behind another box. The box holds the event name, optional notes, and (by default) the date — see `pit.date_placement` to move the date onto the axis or hide it. An optional "today" line crosses the axis as a perpendicular dashed rule.
 
 ### Usage examples
 
@@ -1412,8 +1412,10 @@ All other PIT styling is theme-only. PIT reads the shared declarations like ever
 | `icons.event`, `icons.milestone` | | Marker colours and the default icon (`name`) drawn in a label box |
 | `pit.label_side` | `both` | `primary`, `secondary` or `both` |
 | `pit.date_placement` / `pit.date_offset` | `inline` / `6.0` | Where each event date is drawn: `inline` (in the box), `axis`, or `none`; and its distance from the label |
-| `pit.leader_label_anchor` | `center` | Where the leader meets the box: `center`, `start` or `end` |
-| `pit.labella.layer_gap` / `node_height` / `density` | `50` / `24` / `0.5` | Label placement; `layer_gap` is the leader length |
+| `pit.placement` | `packed` | `packed`: boxes start on their dates with straight leaders (above). `labella`: boxes are force-placed around their dates and the leader may slant |
+| `pit.row_gap` / `pit.box_gap` | unset / `2.0` | Packed only: space between rows of boxes (and between the axis and the first row; unset follows `labella.layer_gap`), and between boxes sharing a row |
+| `pit.leader_label_anchor` | `center` | Labella only: where the leader meets the box: `center`, `start` or `end` |
+| `pit.labella.layer_gap` / `node_height` / `density` | `50` / `24` / `0.5` | Labella placement; `layer_gap` is the leader length. `node_height` is the least row height in both modes |
 | `pit.label` | | `padding_x`, `padding_y`, `icon_size`, `icon_gap` |
 
 A rule aimed at `line:leader` or `box:callout` restyles one event's leader or label box (see [Style rules](#style-rules-conditional-restyling)).

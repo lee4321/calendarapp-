@@ -1077,6 +1077,14 @@ class Pit:
     #: Overrides ``durations.bar_rows`` in this view; unset follows it.
     bar_rows: BarRows | None = None
     label_side: Side = "both"
+    #: ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run
+    #: past it) with straight leaders; ``labella`` force-solves box positions.
+    placement: Literal["packed", "labella"] = "packed"
+    #: Packed only: clear space between rows of boxes; unset follows ``labella.layer_gap``.
+    row_gap: float | None = None
+    #: Packed only: clear space between two boxes sharing a row.
+    box_gap: float = 2.0
+    #: Labella only: where the box sits relative to its solved position.
     leader_label_anchor: Literal["start", "center", "end"] = "center"
     #: Distance of the date text from its label, and where it sits.
     date_offset: float = 6.0
