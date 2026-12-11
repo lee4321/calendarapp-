@@ -504,6 +504,30 @@ def test_pit_boxes_are_uniform_duration_bars(tmp_path, direction, placement):
     assert 'class="ec-duration-wbs"' not in svg
 
 
+@pytest.mark.parametrize("direction", ["horizontal", "vertical"])
+def test_packed_bars_stay_within_the_axis(tmp_path, direction):
+    """A late bar right-aligns to the axis end, not the page edge beyond it."""
+    config = _make_config(tmp_path, direction=direction)
+    events = [{"Task_Name": f"Late {d}", "Start": d, "End": d} for d in ("20261215", "20261228", "20261231")]
+    PITRenderer().render(config, PITLayout().calculate(config), events, _DummyDB())
+    svg = Path(config.outputfile).read_text(encoding="utf-8")
+
+    m = re.search(r'<path d="M ([0-9.]+) ([0-9.]+) L ([0-9.]+) ([0-9.]+)"[^>]*class="ec-axis-line"', svg)
+    assert m is not None
+    x0, y0, x1, y1 = (float(v) for v in m.groups())
+    axis_lo, axis_hi = (min(x0, x1), max(x0, x1)) if direction == "horizontal" else (min(y0, y1), max(y0, y1))
+    rects = _bar_rects(svg)
+    assert rects
+    for x, y, w, h in rects:
+        lo, hi = (x, x + w) if direction == "horizontal" else (y, y + h)
+        assert lo >= axis_lo - 0.01
+        assert hi <= axis_hi + 0.01
+    # The last bar is flush with the axis end.
+    assert max((x + w) if direction == "horizontal" else (y + h) for x, y, w, h in rects) == pytest.approx(
+        axis_hi, abs=0.01
+    )
+
+
 def test_pit_box_length_must_be_positive():
     from config import theme_schema
 

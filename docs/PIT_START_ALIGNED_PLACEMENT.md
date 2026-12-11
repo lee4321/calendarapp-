@@ -138,6 +138,10 @@ land mid-edge are unaffected.
 
 ## Diagram right edge
 
+> **Superseded (Dec 2026):** once every box became a fixed-length duration bar
+> (`pit.box_length`), boxes right-aligned to the area edge ran visibly past the axis.
+> The renderer now passes the axis ends as `label_bounds`, so boxes stay within the axis.
+
 "Right edge of the diagram" means the **far end of the drawable area along the axis**
 (`PITArea` x + w for a horizontal axis), less half the callout stroke so the border isn't
 clipped. It does not mean the axis end, which is inset 4% (`_AXIS_INSET`). Using the area edge

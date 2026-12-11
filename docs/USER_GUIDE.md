@@ -1345,7 +1345,7 @@ The `pit` subcommand generates a clean **Points-in-Time** SVG: a single axis lin
 
 ### Visual aesthetic
 
-A single horizontal (or vertical) axis spans the project date range. Each event appears as a marker (filled circle, diamond, or DB icon glyph) on the axis, with a straight leader rising to a labeled box on the primary or secondary side. Each box starts on its event's date, and its leader meets the box's lower-left corner; a box that would run past the edge of the page is right-aligned to that edge instead, and its leader meets the lower edge above its date. Overlapping boxes stack outward, latest date nearest the axis, so no leader passes behind another box. The box holds the event name, optional notes, and (by default) the date — see `pit.date_placement` to move the date onto the axis or hide it. An optional "today" line crosses the axis as a perpendicular dashed rule.
+A single horizontal (or vertical) axis spans the project date range. Each event appears as a marker (filled circle, diamond, or DB icon glyph) on the axis, with a straight leader rising to a labeled box on the primary or secondary side. Each box starts on its event's date, and its leader meets the box's lower-left corner; a box that would run past the end of the axis is right-aligned to the axis end instead, and its leader meets the lower edge above its date. Overlapping boxes stack outward, latest date nearest the axis, so no leader passes behind another box. The box holds the event name, optional notes, and (by default) the date — see `pit.date_placement` to move the date onto the axis or hide it. An optional "today" line crosses the axis as a perpendicular dashed rule.
 
 ### Usage examples
 
