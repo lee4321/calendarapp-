@@ -13,29 +13,16 @@ There are two distinct glyphs per event in PIT:
   ``resolve_marker`` returns the ``MarkerSpec`` for the axis glyph and
   ``draw_marker`` paints it.
 
-* **Label icon** — an optional DB icon drawn *inside the label box*,
-  on the same baseline as the event name and to its left. This is
-  where per-event / per-rule / per-theme icons now live.
+* **Box icon** — an optional DB icon in the event's duration bar
+  (its icon zone), placed by :mod:`renderers.duration_bar` like any
+  other bar's icon.
 
-  ``resolve_label_icon`` returns the raw SVG markup for the icon (or
-  ``None`` when no icon applies), and ``draw_label_icon`` paints it.
-
-Resolution precedence for the **label icon** (highest → lowest):
-
-  1. Per-event ``event.icon`` (DB column ``Icon``)
-  2. Style-rule ``marker_icon: "name"`` from a matched StyleResult
-  3. Config default — ``icons.event.name`` for non-milestones,
-     ``icons.milestone.name`` for milestones
-  4. None — no icon, label name starts at the left padding edge.
-
-This module is the single source of truth for what shape/icon to draw;
-the renderer calls ``resolve_marker`` + ``draw_marker`` for the axis
-and ``resolve_label_icon`` + ``draw_label_icon`` for the label box.
+This module is the single source of truth for the axis glyph: the
+renderer calls ``resolve_marker`` + ``draw_marker``.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -65,7 +52,7 @@ class MarkerSpec:
     """Resolved axis marker for one event.
 
     The axis marker is always a built-in shape — DB icons are rendered
-    inside the label box (see ``resolve_label_icon``), never on the
+    in the event's duration bar, never on the
     axis. ``kind`` is retained as ``"shape"`` to keep the dataclass
     shape stable for downstream consumers.
     """
@@ -73,11 +60,6 @@ class MarkerSpec:
     kind: str = "shape"  # always "shape" — retained for API stability
     shape: str = ""  # one of BUILTIN_SHAPES
     css_class: str = ""  # ec-pit-event-marker / ec-milestone-marker
-
-
-# Pattern used to colorize a DB icon glyph. Mirrors the SVG-pattern
-# colorization path used by the weekly day-box decoration code.
-_FILL_REPLACE_RE = re.compile(r'fill\s*=\s*"(?:#000000|#000|black)"', re.IGNORECASE)
 
 
 def resolve_marker(
@@ -97,61 +79,12 @@ def resolve_marker(
     The ``config``, ``icon_svg_map``, and ``style_result`` parameters
     are retained for signature stability — callers may still pass them
     — but they no longer influence the axis glyph. DB icons now live
-    inside the label box (see ``resolve_label_icon``).
+    in the event's duration bar.
     """
     is_milestone = bool(event.milestone)
     css = "ec-milestone-marker" if is_milestone else "ec-pit-event-marker"
     shape = "diamond" if is_milestone else "circle"
     return MarkerSpec(kind="shape", shape=shape, css_class=css)
-
-
-def resolve_label_icon(
-    event: Event,
-    *,
-    config: CalendarConfig,
-    icon_svg_map: dict[str, str] | None = None,
-    style_result: StyleResult | None = None,
-) -> str | None:
-    """Return raw SVG markup for the event's label icon, or ``None``.
-
-    Precedence (highest → lowest):
-
-      1. Per-event ``event.icon`` (DB column)
-      2. Per-rule ``marker_icon`` from ``style_result``
-      3. Config default (``icons.event.name`` /
-         ``icons.milestone.name``)
-      4. None — no icon should be drawn in the label box.
-
-    The returned string is the raw glyph SVG as stored in the
-    ``icons`` table; ``draw_label_icon`` strips the outer ``<svg>``
-    wrapper and colorizes the fills.
-    """
-
-    def _lookup(name: str) -> str | None:
-        if not name or not icon_svg_map:
-            return None
-        return icon_svg_map.get(str(name).strip().lower())
-
-    # 1) Per-event icon override.
-    svg = _lookup(event.icon or "")
-    if svg:
-        return svg
-
-    # 2) Per-rule marker_icon from StyleResult.
-    rule_icon = getattr(style_result, "marker_icon", None) if style_result else None
-    svg = _lookup(rule_icon or "")
-    if svg:
-        return svg
-
-    # 3) Config default for this event type.
-    is_milestone = bool(event.milestone)
-    default_name = config.theme_v3.icons.milestone.name if is_milestone else config.theme_v3.icons.event.name
-    svg = _lookup(default_name or "")
-    if svg:
-        return svg
-
-    # 4) No icon.
-    return None
 
 
 def draw_marker(
@@ -248,79 +181,4 @@ def _draw_shape_marker(
             stroke="none",
             class_=css_class,
         )
-    )
-
-
-# Extract a viewBox attribute value (returns (w, h)) from raw SVG markup.
-_VIEWBOX_RE = re.compile(
-    r'viewBox\s*=\s*"\s*([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s+([\d.\-]+)\s*"',
-    re.IGNORECASE,
-)
-
-
-def draw_label_icon(
-    drawing,
-    icon_svg: str,
-    x_left: float,
-    y_center: float,
-    *,
-    size: float,
-    color: str,
-    strip_svg_wrapper,
-    css_class: str = "ec-pit-label-icon",
-) -> None:
-    """Draw a DB icon glyph anchored to (x_left, y_center).
-
-    ``x_left`` is the leftmost x of the glyph's bounding box;
-    ``y_center`` is the vertical center the glyph is drawn around. The
-    glyph is scaled so the longest viewBox side equals ``size`` and
-    its black fills are recolored to ``color`` — same colorization
-    path as the (legacy) axis-icon code.
-    """
-    cx = x_left + size / 2.0
-    cy = y_center
-    _draw_icon_at_center(
-        drawing,
-        icon_svg,
-        cx,
-        cy,
-        size,
-        color,
-        strip_svg_wrapper,
-        css_class,
-    )
-
-
-def _draw_icon_at_center(
-    drawing,
-    icon_svg: str,
-    cx: float,
-    cy: float,
-    size: float,
-    color: str,
-    strip_svg_wrapper,
-    css_class: str,
-) -> None:
-    """Shared scale-and-translate glyph emit, centered on (cx, cy)."""
-    raw = icon_svg or ""
-    m = _VIEWBOX_RE.search(raw)
-    if m:
-        vx = float(m.group(1))
-        vy = float(m.group(2))
-        vw = float(m.group(3))
-        vh = float(m.group(4))
-    else:
-        vw, vh, vx, vy = 100.0, 100.0, 0.0, 0.0
-
-    longest = max(vw, vh) or 1.0
-    scale = size / longest
-
-    tx = cx - (vx + vw / 2.0) * scale
-    ty = cy - (vy + vh / 2.0) * scale
-
-    inner = strip_svg_wrapper(raw)
-    colored = _FILL_REPLACE_RE.sub(f'fill="{color}"', inner)
-
-    drawing.append(
-        drawsvg.Raw(f'<g transform="translate({tx:.2f},{ty:.2f}) scale({scale:.4f})" class="{css_class}">{colored}</g>')
     )

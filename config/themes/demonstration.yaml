@@ -2139,6 +2139,11 @@ pit:
   bar_rows: null
   # [one of: primary | secondary | both]
   label_side: both
+  # Length of every event's box, in points.  Each box is a standard duration bar (no continuation
+  # arrows, no WBS) running across the page, so in a vertical diagram this is its width away from
+  # the axis.
+  # [a number]
+  box_length: 144.0
   # ``packed`` starts each box on its date (right-aligned at the diagram edge when it would run past
   # it) with straight leaders; ``labella`` force-solves box positions.
   # [one of: packed | labella]
@@ -2168,15 +2173,6 @@ pit:
     min_pos: null
     # [a number (may be left unset)]
     max_pos: null
-  label:
-    # [a number]
-    padding_x: 6.0
-    # [a number]
-    padding_y: 3.0
-    # [a number (may be left unset)]
-    icon_size: 11
-    # [a number]
-    icon_gap: 4.0
 compact_plan:
   # Overrides ``durations.bar_rows`` in this view; unset follows it.
   # [one of: 1 | 2 (may be left unset)]

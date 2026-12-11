@@ -137,6 +137,8 @@ timeline:
 compact_plan: {}
 
 pit:
+  # Every event box is a duration bar this many points long.
+  box_length: 150
   labella:
     layer_gap: 30.0
     node_height: 24.0

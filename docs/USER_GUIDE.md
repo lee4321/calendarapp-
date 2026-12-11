@@ -18,7 +18,7 @@ This guide is generated from the current codebase (`ecalendar.py`, `cli/args.py`
 | `candybar` | Generate a vertical year-strip calendar SVG: one row per ISO week, a week-number column, day-of-month cells, and a merged month-name box spanning each month's rows. |
 | `text-mini` | Generate a text mini calendar. |
 | `timeline` | Generate a timeline SVG. |
-| `pit` | Generate a Points-in-Time SVG (clean axis + marker-per-event + start-aligned label boxes with straight leaders). |
+| `pit` | Generate a Points-in-Time SVG (clean axis + marker-per-event + start-aligned, uniform-length duration bars with straight leaders). |
 | `blockplan` | Generate a blockplan SVG. |
 | `gantt` | Generate a Gantt chart SVG: task table on the left, timescale on the right, with duration bars, percent-complete lines, milestones, rollup brackets and dependency arrows. |
 | `compactplan` | Generate a compressed activities timeline SVG showing durations as colored lines above/below a central axis, colored by WBS group. |
@@ -1407,18 +1407,20 @@ All other PIT styling is theme-only. PIT reads the shared declarations like ever
 | `timescale.axis` | | `show`, `orientation`, `padding`, `marker_size` (the built-in dot) |
 | `lines.axis`, `lines.leader`, `lines.leader_primary` / `lines.leader_secondary`, `lines.today` | | Axis, leaders (with a colour per side) and the today line, including markers, dashes and stubs |
 | `today` | | `show`, `date`, `label`, `label_position` |
-| `boxes.callout` | | The label box: fill, stroke, corner radius, `pattern`; `fill_palette` cycles a palette through the labels |
-| `text.event_name`, `event_notes`, `event_date` | | Label text |
-| `icons.event`, `icons.milestone` | | Marker colours and the default icon (`name`) drawn in a label box |
+| `boxes.duration`, `durations.*` | | Each event's box is the standard duration bar (see [the duration bar spec](DURATION_BAR_SPEC.md)) with no continuation arrows and no WBS: stroke, corner radius, text and icon come from the duration settings; `durations.dates.format` formats an inline date |
+| `boxes.callout` | | `fill` / `fill_palette`: the bar's fill when no style rule colours it (the palette cycles through the events) |
+| `text.event_name`, `event_notes`, `event_date` | | Bar name and notes; `event_date` styles the date when it is on the axis |
+| `icons.event`, `icons.milestone` | | Marker colours and the default icon (`name`) drawn in the bar's icon zone |
 | `pit.label_side` | `both` | `primary`, `secondary` or `both` |
-| `pit.date_placement` / `pit.date_offset` | `inline` / `6.0` | Where each event date is drawn: `inline` (in the box), `axis`, or `none`; and its distance from the label |
+| `pit.box_length` | `144` | Length of every event's bar, in points; all bars are the same size. Bars always run across the page, so on a vertical axis this is their width |
+| `pit.bar_rows` | unset | `1` or `2` (notes on the second row); unset follows `durations.bar_rows` |
+| `pit.date_placement` / `pit.date_offset` | `inline` / `6.0` | Where each event date is drawn: `inline` (the bar's start-date zone, whatever `durations.dates.show_start` says), `axis`, or `none`; and its distance from the marker |
 | `pit.placement` | `packed` | `packed`: boxes start on their dates with straight leaders (above). `labella`: boxes are force-placed around their dates and the leader may slant |
 | `pit.row_gap` / `pit.box_gap` | unset / `2.0` | Packed only: space between rows of boxes (and between the axis and the first row; unset follows `labella.layer_gap`), and between boxes sharing a row |
 | `pit.leader_label_anchor` | `center` | Labella only: where the leader meets the box: `center`, `start` or `end` |
-| `pit.labella.layer_gap` / `node_height` / `density` | `50` / `24` / `0.5` | Labella placement; `layer_gap` is the leader length. `node_height` is the least row height in both modes |
-| `pit.label` | | `padding_x`, `padding_y`, `icon_size`, `icon_gap` |
+| `pit.labella.layer_gap` / `node_height` / `density` | `50` / `24` / `0.5` | Labella placement; `layer_gap` is the leader length. `node_height` is the least row height (and bar thickness) in both modes |
 
-A rule aimed at `line:leader` or `box:callout` restyles one event's leader or label box (see [Style rules](#style-rules-conditional-restyling)).
+A rule aimed at `line:leader` or `box:callout` restyles one event's leader or bar (fill, fill opacity, stroke, stroke width) (see [Style rules](#style-rules-conditional-restyling)).
 
 ### `ec-pit-*` CSS classes
 
@@ -1432,16 +1434,17 @@ The following CSS classes are emitted on PIT SVG elements for external styleshee
 | `ec-pit-side-primary` | Added to the callout group for primary-side events |
 | `ec-pit-side-secondary` | Added to the callout group for secondary-side events |
 | `ec-callout-leader` | `<g>` wrapping the leader `<path>` |
-| `ec-callout-box` | The label box `<rect>` |
+| `ec-duration-bar` | The event's bar `<rect>` |
 | `ec-pit-event-marker` | Non-milestone marker glyph or shape |
 | `ec-milestone-marker` | Milestone marker glyph or shape |
-| `ec-event-name` | Label name text `<g>` |
-| `ec-event-notes` | Label notes text `<g>` (present only when `pit.bar_rows` or `durations.bar_rows` is `2`) |
-| `ec-event-date` | Opposite-side date text `<g>` |
+| `ec-event-name` | Bar name text `<g>` |
+| `ec-event-notes` | Bar notes text `<g>` (present only when `pit.bar_rows` or `durations.bar_rows` is `2`) |
+| `ec-duration-date` | Inline date text `<g>` in the bar |
+| `ec-duration-icon` | The icon in the bar |
+| `ec-event-date` | Opposite-side date text `<g>` (`pit.date_placement: axis`) |
 | `ec-today-line` | The today `<line>` element |
 | `ec-today-label` | The today-line label text `<g>` |
 | `ec-pit-marker-arrow-head` | Built-in `<marker>` elements in `<defs>` |
-| `ec-pit-label-pattern` | Pattern overlay `<rect>` on a label box |
 
 Each callout group also carries `data-*` attributes for JavaScript filtering:
 - `data-event-date` — YYYYMMDD string
@@ -1451,7 +1454,7 @@ Each callout group also carries `data-*` attributes for JavaScript filtering:
 
 ### External CSS styling guide
 
-The four **inline-styled** classes — `ec-pit-event-marker`, `ec-milestone-marker`, `ec-callout-leader`, `ec-callout-box` — carry their fill/stroke as inline `style="..."` attributes so per-event theme colors are always honored. To override them from an external stylesheet you **must** use `!important`:
+The four **inline-styled** classes — `ec-pit-event-marker`, `ec-milestone-marker`, `ec-callout-leader`, `ec-duration-bar` — carry their fill/stroke as inline `style="..."` attributes so per-event theme colors are always honored. To override them from an external stylesheet you **must** use `!important`:
 
 ```css
 /* Override all event markers to a flat blue */
@@ -1465,8 +1468,8 @@ The four **inline-styled** classes — `ec-pit-event-marker`, `ec-milestone-mark
   stroke-dasharray: 4 2 !important;
 }
 
-/* Style all label boxes */
-.ec-callout-box {
+/* Style all event bars */
+.ec-pit-callout-group .ec-duration-bar {
   fill: lavender !important;
   fill-opacity: 0.9 !important;
   stroke: steelblue !important;
