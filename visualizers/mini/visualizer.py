@@ -34,6 +34,10 @@ def expand_to_month_boundaries(config: CalendarConfig) -> None:
     user dates (before weekly grid adjustments) so that requesting
     Feb–Apr produces exactly Feb, Mar, Apr — not extra months
     introduced by week-alignment padding.
+
+    An end date on the first of a later month closes the range rather than
+    opening that month: 20270301-20270401 is March alone. A range that starts
+    in that month (20270401-20270401) still shows it.
     """
     # Prefer the raw user dates; fall back to adjustedstart/end
     start_str = config.userstart or config.adjustedstart
@@ -44,9 +48,12 @@ def expand_to_month_boundaries(config: CalendarConfig) -> None:
     s = arrow.get(start_str, "YYYYMMDD")
     e = arrow.get(end_str, "YYYYMMDD")
 
+    if e.day == 1 and e > s:
+        e = e.shift(days=-1)
+
     # Expand to first of start month … last of end month
     config.adjustedstart = s.replace(day=1).format("YYYYMMDD")
-    config.adjustedend = e.ceil("month").shift(days=-1).format("YYYYMMDD")
+    config.adjustedend = e.ceil("month").format("YYYYMMDD")
 
     logger.debug(
         "Mini calendar date range: %s to %s (from user dates %s to %s)",
