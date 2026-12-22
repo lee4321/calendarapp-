@@ -145,7 +145,7 @@ PYTHONPATH=. uv run python ecalendar.py mini-icon 20260101 20261231 --mini-colum
 # Candybar vertical year-strip for a full year
 PYTHONPATH=. uv run python ecalendar.py candybar 20260101 20261231 -th default -of candybar.svg
 
-# Candybar (the theme's candybar.suppress_weekends drops the weekend columns; the month row's text.rotation turns the month names)
+# Candybar (--weekends 3 shows the full Mon-Sun week; the theme's candybar.suppress_weekends overrides it; the month row's text.rotation turns the month names)
 PYTHONPATH=. uv run python ecalendar.py candybar 20260101 20261231 -of candybar.svg
 
 # Timeline (the today line is styled by the theme: lines.today, today)
@@ -495,7 +495,7 @@ The number of rows is derived from the start/end dates — a full year produces 
 - **Month banding** — enable with `candybar.month_shading: true`. Day cells are tinted per calendar month with the month's colour from `palettes.month` (or `palettes.month_colors`), at `shading.month_opacity` (default 0.12).
 - **Weekend tint** — `holidays.weekend` (`color`, `opacity`) shades the Sat/Sun day cells, independent of the rule engine, in every view that shows weekends. (Only visible when weekends are shown.)
 
-**Weekend suppression.** Candybar **shows weekends by default** (7-column Mon–Sun strip), independent of the `--weekends` / `weekend_style` setting. Set `candybar.suppress_weekends: true` in a theme to drop the Sat/Sun columns for a 5-column Mon–Fri strip.
+**Weekend suppression.** Candybar follows `--weekends`: the default `0` draws a 5-column Mon–Fri strip, and `1`–`4` draw all seven days (`3` is the full Mon–Sun strip; the half-width styles draw full-width columns here). A theme's `candybar.suppress_weekends` overrides it either way: `true` always drops Sat/Sun, `false` always shows them.
 
 **Candybar-specific options:**
 
@@ -576,7 +576,7 @@ The exported CSV includes every column of the `events` table that round-trips ba
 | `START_DATE` | no | Start date in YYYYMMDD format (will be adjusted to full week) |  |
 | `END_DATE` | no | End date in YYYYMMDD format (will be adjusted to full week) |  |
 
-`text-mini` takes `--theme` like the other views. The theme keys it reads are the `text_mini:` block (`cell_width`, `month_gap`, `glyphs`), `mini_calendar.show_adjacent`, and a `fiscal_period` timescale row for fiscal labels. Its remaining inputs — `--mini-columns` / `--mini-rows`, `--weeknumbers`, `--weekends` — are CLI-only and have no theme key.
+`text-mini` takes `--theme` like the other views. The theme keys it reads are the `text_mini:` block (`cell_width`, `month_gap`, `glyphs`), `mini_calendar.show_adjacent`, and a `fiscal_period` timescale row for fiscal labels. Its remaining inputs — `--mini-columns` / `--mini-rows`, `--weeknumbers`, `--weekends` — are CLI-only and have no theme key. With `--weekends 0` (the default) the grid has Mon–Fri columns only; an event on a weekend is still in the list below the calendars.
 
 #### `text-mini` symbol behavior
 

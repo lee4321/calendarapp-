@@ -1029,6 +1029,7 @@ class Candybar:
     month_col_ratio: float = 1.6
     #: -1 = follow ``fiscal.week_start``.
     week_start: int = -1
+    #: Unset = follow ``--weekends``.
     suppress_weekends: bool | None = None
     show_week_numbers: bool = True
     max_rows_per_page: int = 0

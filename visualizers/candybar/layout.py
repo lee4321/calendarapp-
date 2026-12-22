@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from config.config import (
+    weekend_style_is_workweek,
     weekend_style_starts_sunday,
 )
 from shared.date_utils import get_week_number
@@ -74,13 +75,14 @@ def _ordered_weekdays(week_start_sunday: bool, suppress_weekends: bool) -> list[
 def candybar_suppress_weekends(config: CalendarConfig) -> bool:
     """Resolve weekend suppression.
 
-    Candybar shows weekends by default; Sat/Sun are dropped only when
-    ``candybar_suppress_weekends`` is explicitly set (a theme's
-    ``candybar.suppress_weekends``).
-    It intentionally does *not* inherit ``weekend_style`` so the default
-    full-week strip is independent of the workweek setting.
+    A theme's ``candybar.suppress_weekends`` decides when it is set, either
+    way; otherwise the strip follows ``--weekends`` like every other view, and
+    drops Sat/Sun in the work-week style (0).
     """
-    return bool(config.theme_v3.candybar.suppress_weekends)
+    suppress = config.theme_v3.candybar.suppress_weekends
+    if suppress is not None:
+        return bool(suppress)
+    return weekend_style_is_workweek(config.weekend_style)
 
 
 def candybar_week_starts_sunday(config: CalendarConfig) -> bool:

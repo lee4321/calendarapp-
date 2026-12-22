@@ -297,7 +297,7 @@ def test_text_mini_honors_mini_calendar_show_adjacent():
     texts = {}
     for show_adjacent in (True, False):
         with tempfile.TemporaryDirectory() as td:
-            config = _config_for(td)
+            config = _config_for(td, weekend_style=3)
             config.userstart = config.adjustedstart = "20260201"
             config.userend = config.adjustedend = "20260228"
             update_theme(config, mini_calendar={"show_adjacent": show_adjacent})
@@ -383,3 +383,39 @@ def test_detail_dates_are_zero_padded_mm_dd():
 
     assert "01/02 Single" in text
     assert "01/05 - 01/09 Span" in text
+
+
+def _month_text(start, end, weekend_style, events=()):
+    with tempfile.TemporaryDirectory() as td:
+        config = _config_for(td, weekend_style=weekend_style)
+        config.userstart = config.adjustedstart = start
+        config.userend = config.adjustedend = end
+        TextMiniCalendarVisualizer().generate(config, _FakeDB(list(events)))
+        return Path(config.outputfile).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("weekend_style", "header"),
+    [
+        (0, ["Mo", "Tu", "We", "Th", "Fr"]),
+        (1, ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]),
+        (3, ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]),
+    ],
+)
+def test_day_columns_follow_weekend_style(weekend_style, header):
+    lines = _month_text("20270301", "20270331", weekend_style).splitlines()
+
+    assert lines[1].split() == header
+    assert len(lines[3].split()) == len(header)  # a full week of March
+    assert len(lines[0]) == len(lines[1])  # the title is centred over the columns
+
+
+def test_work_week_drops_a_row_holding_only_a_hidden_weekend():
+    # August 2026 starts on a Saturday, so its first Mon-Fri row is all July.
+    # Title, header, then the five work weeks from Aug 3.
+    assert len(_month_text("20260801", "20260831", 0).splitlines()) == 7
+
+
+def test_event_on_a_hidden_weekend_is_still_listed():
+    event = {"Start": "20270306", "End": "20270306", "Task_Name": "Saturday Release"}
+    assert "Saturday Release" in _month_text("20270301", "20270331", 0, [event])

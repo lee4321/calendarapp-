@@ -35,7 +35,7 @@ CASES: dict[str, list[str]] = {
     "weekly": ["weekly", "20260101", "20260331", "-th", "default"],
     "mini": ["mini", "20260101", "20261231", "-th", "default"],
     "mini-icon": ["mini-icon", "20260101", "20261231", "-th", "default"],
-    "candybar": ["candybar", "20260101", "20261231", "-th", "default"],
+    "candybar": ["candybar", "20260101", "20261231", "-th", "default", "--weekends", "3"],
     "compactplan": ["compactplan", "20260309", "20260424", "-th", "default"],
 }
 

@@ -211,23 +211,28 @@ def test_suppress_weekends_drops_saturday_sunday():
     ]
 
 
-def test_weekends_shown_by_default_regardless_of_weekend_style():
-    """Candybar shows weekends by default and does not inherit weekend_style."""
+def test_weekends_follow_weekend_style_by_default():
+    """With no theme key, --weekends decides, as in every other view."""
     cfg = _config("20260105", "20260111")
     set_fields(cfg, candybar_suppress_weekends=None)
-    cfg.weekend_style = 0  # workweek style must NOT suppress candybar weekends
-    assert candybar_suppress_weekends(cfg) is False
+    cfg.weekend_style = 0
+    assert candybar_suppress_weekends(cfg) is True
 
-    cfg.weekend_style = 1
-    assert candybar_suppress_weekends(cfg) is False
+    for style in (1, 2, 3, 4):
+        cfg.weekend_style = style
+        assert candybar_suppress_weekends(cfg) is False
 
 
-def test_explicit_flag_suppresses_weekends():
-    """Weekends are dropped only when the flag is explicitly set."""
+def test_theme_key_overrides_weekend_style():
+    """The theme's candybar.suppress_weekends wins in both directions."""
     cfg = _config("20260105", "20260111")
     cfg.weekend_style = 1
     set_fields(cfg, candybar_suppress_weekends=True)
     assert candybar_suppress_weekends(cfg) is True
+
+    cfg.weekend_style = 0
+    set_fields(cfg, candybar_suppress_weekends=False)
+    assert candybar_suppress_weekends(cfg) is False
 
 
 def test_leading_weekend_only_week_is_dropped():
