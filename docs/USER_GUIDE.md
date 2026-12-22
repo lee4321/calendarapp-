@@ -388,6 +388,10 @@ In compactplan, durations and milestones are rendered relative to a horizontal d
 | `START_DATE` | no | Start date in YYYYMMDD format (will be adjusted to full week) |  |
 | `END_DATE` | no | End date in YYYYMMDD format (will be adjusted to full week) |  |
 
+#### `mini` date range
+
+`mini`, `mini-icon` and `text-mini` draw whole months. An `END_DATE` on the first of a later month closes the range without adding that month: `20270301 20270401` draws March only.
+
 #### `mini` day styling behavior
 
 In the SVG mini calendar, day-level styling is driven by holidays, special days, and events:
