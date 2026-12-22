@@ -2,6 +2,7 @@
 
 One or two sentences per change, with the commit that made it; the commit message holds the detail (`git show <sha>`). Newest first.
 
+- 2026-12-22 candybar, text-mini: both follow `--weekends`, so the default `0` now drops Sat/Sun (**breaking**; `--weekends 3` restores the full Mon–Sun week). `candybar.suppress_weekends` still overrides it either way.
 - 2026-12-22 mini, mini-icon, text-mini: an end date on the first of a month no longer adds that month (`20270301 20270401` is March alone), and events on the last day of the final month are no longer dropped.
 - 2026-12-11 themes: `timescale.views.<view>` overrides the timeband text (`text`, and per unit `units`) for one view; it beats each row's own `text` there and is folded into the rows when the theme loads.
 - 2026-12-09 blockplan: `blockplan.show_events: false` leaves single-day events and milestones out and lets duration bars fill each lane; `--noevents` now reclaims that space too.

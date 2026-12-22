@@ -2079,6 +2079,7 @@ candybar:
   # -1 = follow ``fiscal.week_start``.
   # [a whole number]
   week_start: -1
+  # Unset = follow ``--weekends``.
   # [true | false (may be left unset)]
   suppress_weekends: true
   # [true | false]

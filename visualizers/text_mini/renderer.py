@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING
 
 import arrow
 
-from config.config import weekend_style_starts_sunday
+from config.config import weekend_style_is_workweek, weekend_style_starts_sunday
 from renderers.details_record import DetailsRecord, IconUse
 from renderers.timescale import grid_period_labels
 from shared.data_models import Event
 from shared.date_utils import (
     get_months_in_range,
     get_week_number,
+    visible_days,
 )
 from shared.date_utils import (
     index_events_by_day as _index_events_by_day,
@@ -170,6 +171,9 @@ class TextMiniCalendarRenderer:
             if week_start_sunday
             else ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
         )
+        is_workweek = weekend_style_is_workweek(config.weekend_style)
+        if is_workweek:
+            day_labels = [label for label in day_labels if label not in ("Sa", "Su")]
         header = sep.join(label.rjust(cell_w) for label in day_labels)
         if config.mini_show_week_numbers:
             week_w = len(self._format_week_number(1, config))
@@ -179,8 +183,11 @@ class TextMiniCalendarRenderer:
 
         month_dates = cal.monthdatescalendar(year, month)
         for week in month_dates:
+            days = [d for d in week if d.weekday() < 5] if is_workweek else week
+            if not any(d.month == month for d in days):
+                continue  # only a hidden weekend of this month falls in the week
             row_cells = []
-            for d in week:
+            for d in days:
                 key = d.strftime("%Y%m%d")
                 if d.month != month and not config.theme_v3.mini_calendar.show_adjacent:
                     row_cells.append(" " * cell_w)
@@ -254,8 +261,13 @@ class TextMiniCalendarRenderer:
             else:
                 symbol = next(event_symbols)
             event_symbol_map[id(event)] = symbol
+            first = arrow.get(start, "YYYYMMDD").date()
+            last = arrow.get(end, "YYYYMMDD").date() if is_duration else first
             self._note_symbol(
-                event, symbol, "milestone" if event.get("Milestone") else "duration" if is_duration else "event"
+                event,
+                symbol,
+                "milestone" if event.get("Milestone") else "duration" if is_duration else "event",
+                drawn=bool(visible_days(first, last, config.weekend_style)),
             )
 
             if is_duration:
@@ -357,14 +369,19 @@ class TextMiniCalendarRenderer:
 
         return symbol_map, details
 
-    def _note_symbol(self, event: dict, symbol: str, role: str) -> None:
-        """Record *symbol* as the text icon marking *event*."""
+    def _note_symbol(self, event: dict, symbol: str, role: str, drawn: bool) -> None:
+        """Record *symbol* as the text icon marking *event*.
+
+        ``drawn`` is False for an event wholly on a hidden weekend: it is
+        listed under the calendars but has no cell in the grid.
+        """
         record = getattr(self, "details_record", None)
         if record is None:
             return
         note = record.note_for(event)
         note.add_icon(IconUse(symbol, None, role))
-        note.mark_drawn()
+        if drawn:
+            note.mark_drawn()
 
     def _note_day_symbol(self, name: str | None, symbol: str, role: str) -> None:
         """Record *symbol* as the text icon marking the holiday *name*."""
@@ -426,7 +443,8 @@ class TextMiniCalendarRenderer:
 
     def _month_line_width(self, config: CalendarConfig) -> int:
         cell_w = max(1, config.theme_v3.text_mini.cell_width)
-        base = (cell_w * 7) + 6
+        columns = 5 if weekend_style_is_workweek(config.weekend_style) else 7
+        base = (cell_w * columns) + columns - 1
         if config.mini_show_week_numbers:
             base += 3
         return base
