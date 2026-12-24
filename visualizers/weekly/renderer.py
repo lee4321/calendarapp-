@@ -69,6 +69,10 @@ _STATUS_OPACITY: dict[str, float] = {
 }
 
 
+#: Line spacing of holiday names sharing a day box, as a multiple of font size.
+_HOLIDAY_LINE_HEIGHT = 1.15
+
+
 def _status_opacity(status: str | None) -> float:
     """Return the opacity multiplier for an event status. Unknown → 1.0."""
     if not status:
@@ -721,6 +725,59 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
         text_w = string_width(week_text, font_path, wn_size) if font_path else 0.0
         return wn_x + text_w
 
+    @staticmethod
+    def _holiday_names(holidays: list[tuple[str, str]]) -> list[str]:
+        """The distinct names in *holidays*, in order.
+
+        Countries share holiday names, so two markings can be one name.
+        """
+        return list(dict.fromkeys(name for name, _icon in holidays if name))
+
+    @staticmethod
+    def _fit_holiday_names(
+        names: list[str],
+        width: float,
+        height: float,
+        font_path: str,
+        max_size: float,
+        min_size: float = 4.0,
+    ) -> tuple[list[str], float]:
+        """Arrange *names* in a *width* x *height* area.
+
+        Names are kept whole and packed onto lines, separated by commas, at
+        the largest size that fits.  When even *min_size* does not, the last
+        line takes every name left; the caller squeezes it to *width*.
+
+        Returns:
+            Tuple of (lines, font size)
+        """
+
+        def pack(size: float) -> list[str]:
+            lines = [names[0]]
+            for name in names[1:]:
+                joined = f"{lines[-1]}, {name}"
+                if string_width(joined, font_path, size) <= width:
+                    lines[-1] = joined
+                else:
+                    lines.append(name)
+            return lines
+
+        size = max_size
+        while size > min_size:
+            lines = pack(size)
+            if len(lines) * size * _HOLIDAY_LINE_HEIGHT <= height and all(
+                string_width(line, font_path, size) <= width for line in lines
+            ):
+                return lines, size
+            size -= 0.5
+
+        size = min(min_size, max_size)
+        lines = pack(size)
+        room = max(1, int(height / (size * _HOLIDAY_LINE_HEIGHT)))
+        if len(lines) > room:
+            lines = [*lines[: room - 1], ", ".join(lines[room - 1 :])]
+        return lines, size
+
     def _draw_day_top_row_extras(
         self,
         config: CalendarConfig,
@@ -739,13 +796,12 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
 
         Layout (left → right):
             [fiscal label] [week-number] [overflow icon] [holiday icons]
-            [holiday name?]                                  ... [day number]
+            [holiday names]                                  ... [day number]
 
-        The holiday name is drawn ONLY when there is exactly one holiday/
-        special-day marking (overflow icon or not; the name shrinks to the
-        space left after the icons). With multiple markings, only the icons
-        are drawn — the row never has more than one text label besides the
-        day number.
+        Every holiday and special-day name is drawn in the space left after
+        the icons. One name shrinks to fit it; several share it, wrapping
+        within the band above the first event row (see
+        ``_fit_holiday_names``), so they never take room from events.
 
         All elements are vertically centered with the day number using
         baseline shifts of ``0.3 * (day_num_size - element_size)``.
@@ -837,35 +893,41 @@ class WeeklyCalendarRenderer(BaseSVGRenderer):
                 )
             next_x += icon_size + icon_gap
 
-        # 4. Holiday name — drawn ONLY when a single marking exists.
-        # Multiple markings mean the row is icon-only.
-        if len(holidays) != 1:
-            return
-
-        daytitle, _icon = holidays[0]
-        if not daytitle:
+        # 4. Holiday names.
+        names = self._holiday_names(holidays)
+        if not names:
             return
 
         font_path = get_font_path(ht_font)
         title_width_budget = max(available_right - next_x, 0.0)
-        fontsize = shrinktext(
-            daytitle,
-            title_width_budget,
-            font_path,
-            ht_max_size,
-        )
-        title_baseline_y = y1 - 0.3 * (day_num_size - fontsize)
-        self._draw_text(
-            next_x,
-            title_baseline_y,
-            daytitle,
-            ht_font,
-            fontsize,
-            fill=ht_color,
-            fill_opacity=self._tk_opacity("text:holiday_title", _ts_ht),
-            anchor="start",
-            css_class="ec-holiday-title",
-        )
+        band_top = Y + day_num_size * 0.1
+        band_bottom = dbc["Event_Text"][1]  # top of the first event row
+        if len(names) == 1:
+            lines = names
+            fontsize = shrinktext(names[0], title_width_budget, font_path, ht_max_size)
+        else:
+            lines, fontsize = self._fit_holiday_names(
+                names, title_width_budget, band_bottom - band_top, font_path, ht_max_size
+            )
+
+        # Centered on the day number, moved down if that would leave the box.
+        line_height = fontsize * _HOLIDAY_LINE_HEIGHT
+        first_baseline = y1 - 0.3 * (day_num_size - fontsize) - line_height * (len(lines) - 1) / 2
+        if len(lines) > 1:
+            first_baseline = max(first_baseline, band_top + fontsize * 0.9)
+        for index, line in enumerate(lines):
+            self._draw_text(
+                next_x,
+                first_baseline + index * line_height,
+                line,
+                ht_font,
+                fontsize,
+                fill=ht_color,
+                fill_opacity=self._tk_opacity("text:holiday_title", _ts_ht),
+                anchor="start",
+                max_width=title_width_budget or None,
+                css_class="ec-holiday-title",
+            )
 
     def _draw_day_box(
         self,
