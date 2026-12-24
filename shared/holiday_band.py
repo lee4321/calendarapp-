@@ -13,6 +13,10 @@ through :func:`shared.day_classifier.classify_day`, which only reports
 holidays flagged ``nonworkday=1``; observances such as Groundhog Day carry a
 flag but do not close the office, so they never reach that classifier.  A
 holiday band shows both, and marks which is which.
+
+Company special days (the ``specialdays`` table) also carry their own icon.
+:func:`compute_special_day_marks` reads those, and a holiday row that sets
+``holidays.special_days`` draws them after the flags.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class HolidayMark:
-    """One holiday to draw in a day cell."""
+    """One holiday or company special day (``country`` empty) to draw in a day cell."""
 
     icon: str
     title: str
@@ -90,13 +94,47 @@ def compute_holiday_band_days(
                 )
             )
 
-        # One flag per country per day: prefer the closing holiday so a day
-        # carrying both an observance and a public holiday reads as closed.
-        best: dict[str, HolidayMark] = {}
-        for mark in marks:
-            existing = best.get(mark.icon)
-            if existing is None or (mark.nonworkday and not existing.nonworkday):
-                best[mark.icon] = mark
-        result[day] = list(best.values())
+        result[day] = _one_per_icon(marks)
 
     return result
+
+
+def compute_special_day_marks(visible_days: list[date], db: CalendarDB | None) -> dict[date, list[HolidayMark]]:
+    """``{day: [HolidayMark, ...]}`` for the company special days that name an icon.
+
+    Every special day is returned, closing or not; the caller filters on
+    ``nonworkday``.  A special day spanning several days marks each of them.
+    """
+    result: dict[date, list[HolidayMark]] = {day: [] for day in visible_days}
+    getter = getattr(db, "get_special_days_for_date", None)
+    if getter is None:
+        return result
+
+    for day in visible_days:
+        try:
+            rows = getter(day.strftime("%Y%m%d")) or []
+        except Exception:
+            continue
+        result[day] = _one_per_icon(
+            [
+                HolidayMark(
+                    icon=icon,
+                    title=str(row.get("name") or ""),
+                    nonworkday=bool(row.get("nonworkday")),
+                    country="",
+                )
+                for row in rows
+                if (icon := str(row.get("icon") or "").strip())
+            ]
+        )
+    return result
+
+
+def _one_per_icon(marks: list[HolidayMark]) -> list[HolidayMark]:
+    """Drop repeated icons, preferring the closing entry so the day reads as closed when it is."""
+    best: dict[str, HolidayMark] = {}
+    for mark in marks:
+        existing = best.get(mark.icon)
+        if existing is None or (mark.nonworkday and not existing.nonworkday):
+            best[mark.icon] = mark
+    return list(best.values())

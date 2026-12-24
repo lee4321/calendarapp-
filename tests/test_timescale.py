@@ -9,7 +9,7 @@ import pytest
 
 from config.config import CalendarConfig
 from config.theme_loader import load_theme
-from config.theme_schema import LineSpec, RowColumnFill, RowText, RowTick, TimescaleRow
+from config.theme_schema import LineSpec, RowColumnFill, RowHolidays, RowText, RowTick, TimescaleRow
 from renderers import timescale as ts
 from shared.db_access import CalendarDB
 from shared.orientation import Orientation
@@ -217,14 +217,14 @@ class TestVlines:
 
 
 class FakeDB(CalendarDB):
-    def __init__(self, federal=(), flags=None):
-        self.federal, self.flags = set(federal), flags or {}
+    def __init__(self, federal=(), flags=None, special=None):
+        self.federal, self.flags, self.special = set(federal), flags or {}, special or {}
 
     def is_government_nonworkday(self, daykey, country=None):
         return daykey in self.federal
 
     def get_special_days_for_date(self, daykey):
-        return []
+        return self.special.get(daykey, [])
 
     def get_holidays_for_date(self, daykey, country=None):
         return self.flags.get(daykey, [])
@@ -278,6 +278,39 @@ class TestHolidays:
         (row,) = ts.plan_rows([TimescaleRow(unit="holiday")], self.span(), ctx).rows
         assert [c.icons for c in row.cells[:2]] == [(ts.CellIcon("flag-us"),), ()]
         assert all(c.label == "" for c in row.cells)
+
+    def special_day_icons(self, unit="holiday", theme=None, **options):
+        """Icon names per day for a Monday picnic (closes the office, with a flag) and a Tuesday party (does not)."""
+        db = FakeDB(
+            federal={"20260504"},
+            flags={"20260504": [{"icon": "us", "displayname": "x", "nonworkday": 1, "country": "US"}]},
+            special={
+                "20260504": [{"name": "Picnic", "icon": "circus", "nonworkday": 1}],
+                "20260505": [
+                    {"name": "Party", "icon": "cake", "nonworkday": 0},
+                    {"name": "No icon", "icon": None, "nonworkday": 0},
+                ],
+            },
+        )
+        row = TimescaleRow(unit=unit, holidays=RowHolidays(**options))
+        (planned,) = ts.plan_rows([row], self.span(), make_ctx(theme, db=db)).rows
+        return [[i.name for i in c.icons] for c in planned.cells[:3]]
+
+    def test_special_days_are_off_by_default(self):
+        assert self.special_day_icons() == [["us"], [], []]
+
+    def test_special_days_follow_the_flags(self):
+        assert self.special_day_icons(special_days="all") == [["us", "circus"], ["cake"], []]
+
+    def test_special_days_can_be_limited_to_nonworkdays(self):
+        assert self.special_day_icons(special_days="nonworkdays") == [["us", "circus"], [], []]
+
+    def test_special_days_stay_off_other_daily_rows(self):
+        assert self.special_day_icons(unit="date", special_days="all") == [[], [], []]
+
+    def test_show_icons_off_hides_special_days_too(self):
+        theme = make_theme(holidays={"show_icons": False})
+        assert self.special_day_icons(theme=theme, special_days="all") == [[], [], []]
 
     def test_icons_can_be_switched_off(self):
         flag = {"icon": "flag-us", "displayname": "x", "nonworkday": 1, "country": "US"}

@@ -414,6 +414,9 @@ class RowHolidays:
 
     #: True hides observances that do not close the office.
     nonworkdays_only: bool = True
+    #: Company special days whose own icon joins the flags: ``nonworkdays`` draws those that
+    #: close the office, ``all`` every one.  Independent of ``nonworkdays_only``.
+    special_days: Literal["none", "nonworkdays", "all"] = "none"
 
 
 @dataclass
