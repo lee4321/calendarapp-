@@ -1324,6 +1324,10 @@ timescale:
         # True hides observances that do not close the office.
         # [true | false]
         nonworkdays_only: true
+        # Company special days whose own icon joins the flags: ``nonworkdays`` draws those that close the
+        # office, ``all`` every one.  Independent of ``nonworkdays_only``.
+        # [one of: none | nonworkdays | all]
+        special_days: none
       # Explicit labels cycled over the segments.
       # [a list of text]
       label_values: []
@@ -1489,6 +1493,10 @@ timescale:
         # True hides observances that do not close the office.
         # [true | false]
         nonworkdays_only: true
+        # Company special days whose own icon joins the flags: ``nonworkdays`` draws those that close the
+        # office, ``all`` every one.  Independent of ``nonworkdays_only``.
+        # [one of: none | nonworkdays | all]
+        special_days: none
       # Explicit labels cycled over the segments.
       # [a list of text]
       label_values: []

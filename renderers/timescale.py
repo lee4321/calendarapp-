@@ -233,7 +233,15 @@ def _day_styles(rows: Sequence[TimescaleRow], days: list[date], ctx: ScaleContex
     if not any(r.unit in _DAY_UNITS for r in rows):
         return {}
     observances = any(r.unit == "holiday" and not r.holidays.nonworkdays_only for r in rows)
-    return resolve_day_styles(days, ctx.db, ctx.config, ctx.theme.holidays, nonworkdays_only=not observances)
+    special_days = any(r.unit == "holiday" and r.holidays.special_days != "none" for r in rows)
+    return resolve_day_styles(
+        days,
+        ctx.db,
+        ctx.config,
+        ctx.theme.holidays,
+        nonworkdays_only=not observances,
+        special_days=special_days,
+    )
 
 
 def _plan_row(
@@ -473,14 +481,18 @@ def _origin_index(day: date, whole: list[tuple[date, date, str]]) -> int:
 
 
 def _holiday_icons(row: TimescaleRow, style: DayStyle, ctx: ScaleContext) -> tuple[CellIcon, ...]:
-    """Icons a day carries: country flags, and only on ``unit: holiday`` rows.
+    """Icons a day carries: country flags, then company special days, only on ``unit: holiday`` rows.
 
     Daily rows (day, weekday, ...) shade nonworking days but draw no holiday
     icons; the holiday row owns them.
     """
     if row.unit != "holiday" or not ctx.theme.holidays.show_icons:
         return ()
-    return tuple(CellIcon(m.icon) for m in style.flags if m.nonworkday or not row.holidays.nonworkdays_only)
+    opts = row.holidays
+    names = [m.icon for m in style.flags if m.nonworkday or not opts.nonworkdays_only]
+    if opts.special_days != "none":
+        names += [m.icon for m in style.special_days if m.nonworkday or opts.special_days == "all"]
+    return tuple(CellIcon(name) for name in dict.fromkeys(names))
 
 
 def _icon_rule_days(row: TimescaleRow, days: list[date], ctx: ScaleContext) -> dict[date, list[tuple[str, str]]]:

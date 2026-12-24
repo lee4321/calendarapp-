@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from config.theme_schema import DayClass, Holidays
 from shared.day_classifier import classify_day
-from shared.holiday_band import HolidayMark, compute_holiday_band_days
+from shared.holiday_band import HolidayMark, compute_holiday_band_days, compute_special_day_marks
 
 if TYPE_CHECKING:
     from config.config import CalendarConfig
@@ -45,6 +45,8 @@ class DayStyle:
     icon: str | None = None
     #: Country flags of the holidays on this day.
     flags: tuple[HolidayMark, ...] = ()
+    #: Company special days on this day that name an icon, when asked for.
+    special_days: tuple[HolidayMark, ...] = ()
 
     @property
     def is_nonworkday(self) -> bool:
@@ -77,16 +79,19 @@ def resolve_day_styles(
     holidays: Holidays,
     *,
     nonworkdays_only: bool = True,
+    special_days: bool = False,
 ) -> dict[date, DayStyle]:
     """A :class:`DayStyle` for every day in *days*.
 
     *nonworkdays_only* limits the country flags to holidays that close the
-    office; pass ``False`` to flag observances as well.
+    office; pass ``False`` to flag observances as well.  *special_days* also
+    collects the icons of company special days, closing or not.
     """
     flags = compute_holiday_band_days(days, db, config, nonworkdays_only=nonworkdays_only)
+    specials = compute_special_day_marks(days, db) if special_days else {}
     out: dict[date, DayStyle] = {}
     for day in days:
         classes = classify_day(day, db, config)
         fill, opacity, icon = style_for(classes, holidays)
-        out[day] = DayStyle(classes, fill, opacity, icon, tuple(flags.get(day, ())))
+        out[day] = DayStyle(classes, fill, opacity, icon, tuple(flags.get(day, ())), tuple(specials.get(day, ())))
     return out

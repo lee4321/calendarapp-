@@ -630,7 +630,7 @@ In timeline, single-day events and multi-day durations are rendered differently 
 - **Timebands, the today marker and holiday marks are drawn in both directions**, each turned through the same quarter-turn:
   - *Rows without a `tick:` facet* (fiscal quarters, months, dates ...) become bands at the page edges — rows above and below a horizontal chart, columns left (secondary) and right (primary) of a vertical one — in the order the theme lists them, with their labels rotated on a vertical chart. The axis is placed in what is left over.
   - *The today marker* crosses the axis at today's date (`today.show`, `today.date`, `lines.today`). `today.direction` names a side of the axis (`primary`, `secondary` or `both`) and `today.length` how far it reaches (`0` = all the room there is); the label (`today.label`, `text.today_label`) rides off the line's end, kept clear of the band rows.
-  - *Holiday rows* come from a `unit: holiday` row: a band of cells in the stack, in theme order, with each holiday's flag in its day's cell.
+  - *Holiday rows* come from a `unit: holiday` row: a band of cells in the stack, in theme order, with each holiday's flag in its day's cell, plus company special day icons when the row sets `holidays: { special_days: all }`.
 - With `--noevents` the axis moves to the edge of the area the bars leave free — the top of a horizontal chart when the bars are below, the bottom when they are above, the middle when they take both sides — kept far enough in for its own tick dates to be printed.
 - The timeline does not shade the current day. Instead, it has a dedicated today marker: a vertical line and label rendered only when the resolved today date falls inside the displayed date range.
 
@@ -1160,7 +1160,7 @@ A row's `unit` is one of `date`, `dow`, `week`, `month`, `quarter`, `year`, `fis
 | `tick` | Draw it on an axis as a tick and a label (timeline, pit); table views ignore it |
 | `vline` | A line down the content area at every segment boundary |
 | `vfill` | A fill down the content area under every segment (`fill`, `fill_palette`, `fill_opacity`); `holidays: true` also shades weekend and holiday days in their `holidays` colour. The timeline draws it between its two band stacks |
-| `holidays` | For `unit: holiday` rows: `nonworkdays_only` (default true) |
+| `holidays` | For `unit: holiday` rows: `nonworkdays_only` (default true) hides government observances that do not close the office; `special_days` (`none`, `nonworkdays` or `all`; default `none`) adds the icon of each company special day (the `icon` column of the `specialdays` table) after the flags — `nonworkdays` for those that close the office, `all` for every one |
 | `end_format` | For `unit: fiscal_period` rows in weekly / mini: a second label on the period's last day |
 | unit options | `week_start`, `fiscal_year_start_month`, `interval_days`, `prefix`, `start_index`, `max_index`, `anchor_date`, `reference_date`, `skip_weekends`, `skip_nonworkdays`, `label_values`, `icon_rules` |
 

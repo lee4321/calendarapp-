@@ -64,9 +64,9 @@ timescale:
     - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12} }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
     - { unit: date,           label: Date,           format: D,               height: 10, vfill: { holidays: true } }
-    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
+    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true, special_days: all } }
   secondary:
-    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true } }
+    - { unit: holiday,        label: Holidays,       height: 10, holidays: { nonworkdays_only: true, special_days: all } }
     - { unit: date,           label: Date,           format: D,               height: 10 }
     - { unit: dow,            label: DoW,            format: dd,              height: 10 }
     - { unit: month,          label: Month,          format: MMMM,            height: 10, text: { color: navy, size: 12 } }
