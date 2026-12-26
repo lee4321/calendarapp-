@@ -9,7 +9,7 @@ Creates highly customizable calendars with events from a SQLite database.
 
 from __future__ import annotations
 
-__version__ = "26.12.01.0"
+__version__ = "26.12.26.0"
 
 import logging
 import sys
@@ -338,7 +338,7 @@ def run(argv: list[str] | None = None) -> int:
         names = sorted(all_patterns.keys())
         print(f"Available SVG patterns ({len(names)}):")
         print('  Use in themes:  day_box.hash_pattern: "<name>"')
-        print('  Use in rules:   hash_rules: [{pattern: "<name>", when: {...}}]')
+        print('  Use in rules:   style_rules: [{apply_to: box:day, select: {...}, style: {pattern: "<name>"}}]')
         print()
         from renderers.svg_patterns import (
             DEFAULT_PATTERN_TARGET_SIZE,

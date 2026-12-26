@@ -1423,9 +1423,9 @@ def _print_subcommand_help(subcommand: str, parser: argparse.ArgumentParser) -> 
         except Exception:
             print("  (Unable to load theme list)")
 
-    # --- SVG patterns (weekly only — used in day_box.hash_rules / hash_pattern) ---
+    # --- SVG patterns (weekly only — used in day_box.hash_pattern / style_rules) ---
     if subcommand in weekly_only:
-        print("\nSVG day-box patterns (day_box.hash_pattern / hash_rules[].pattern):")
+        print("\nSVG day-box patterns (day_box.hash_pattern / style_rules[].style.pattern):")
         print("  (Use 'ecalendar.py patterns' for a full list from the database.)")
         print("  Example names: diagonal-stripes, polka-dots, brick-wall, circuit-board")
 
