@@ -1078,7 +1078,7 @@ def _generate_iconsheet_svg(
     countersheet.
 
     Lets users identify icon names for use in event ``Icon`` fields and
-    theme hash-rules without needing to query the database directly.
+    theme style rules without needing to query the database directly.
 
     Output modes
     ────────────
@@ -1306,7 +1306,7 @@ def _generate_patternsheet_svg(
     auto-normalized size a real render uses, plus the pattern name as a
     label below.  Lets users identify
     pattern names for use in theme ``day_box.hash_pattern`` and per-rule
-    ``hash_rules[].pattern`` fields without querying the database directly.
+    ``style_rules[].style.pattern`` fields without querying the database directly.
 
     Pattern colorization mirrors the weekly renderer: black fills
     (``#000000``, ``#000``, ``black``) in the source SVG are replaced with

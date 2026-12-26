@@ -584,13 +584,6 @@ fiscalperiodcolors: dict[str, str] = {
     "13": "lightgrey",
 }
 
-FederalHolidayColor = "red"
-FederalHolidayAlpha = 0.25
-CompanyHolidayColor = "green"
-CompanyHolidayAlpha = 0.25
-
-hashlinecolor = "white"
-
 # =============================================================================
 # Font Registry
 # =============================================================================
